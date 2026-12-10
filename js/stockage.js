@@ -12,7 +12,18 @@ const Stockage = {
       version: 1,
       profil: { prenom: "Malik", kettlebellKg: 16 },
       objectifs: { seancesParSemaine: 3 },
-      seances: [] // l'historique des séances (rempli à l'étape 4)
+      // Tes derniers choix sur chaque écran (pour ne pas tout refaire)
+      reglages: {
+        salle: { duree: 45, travail: 45, recup: 30, echauffement: "Vélo", calme: "Tapis incliné" },
+        maison: { format: "surprise" },
+        exterieur: { activite: "course", niveau: "debutant", duree: 30 }
+      },
+      // Progression tractions (barre à la maison)
+      tractions: { max: 2, tests: [], variante: null, dernierJour: null },
+      charges: {},   // dernière charge utilisée par exercice (kg)
+      dernier: {},   // dernières répétitions par exercice
+      seanceEnCours: null, // la séance créée, prête à démarrer
+      seances: [] // l'historique des séances (rempli à l'étape 5)
     };
   },
 
@@ -20,7 +31,14 @@ const Stockage = {
     try {
       const texte = localStorage.getItem(this.CLE);
       if (!texte) return this.parDefaut();
-      return Object.assign(this.parDefaut(), JSON.parse(texte));
+      const base = this.parDefaut();
+      const lu = JSON.parse(texte);
+      const donnees = Object.assign(base, lu);
+      const defR = this.parDefaut().reglages, luR = lu.reglages || {};
+      donnees.reglages = {};
+      for (const k of Object.keys(defR)) donnees.reglages[k] = Object.assign(defR[k], luR[k] || {});
+      donnees.tractions = Object.assign(this.parDefaut().tractions, lu.tractions || {});
+      return donnees;
     } catch (e) {
       console.warn("Lecture impossible, valeurs par défaut utilisées.", e);
       return this.parDefaut();
