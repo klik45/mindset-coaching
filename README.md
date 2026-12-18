@@ -28,4 +28,6 @@ Uniquement dans le navigateur de l'appareil utilisé. Rien n'est envoyé sur Int
 
 ## Crédits
 
+Moteur 3D : [Three.js](https://threejs.org) (licence MIT, voir `js/vendor/three-LICENSE.txt`). Le mannequin et ses animations sont faits maison.
+
 Photos des exercices : [Free Exercise DB](https://github.com/yuhonas/free-exercise-db), publiée dans le domaine public (licence Unlicense).

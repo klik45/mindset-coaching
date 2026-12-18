@@ -273,3 +273,6 @@ body.mode-lecteur { padding-bottom: 0; }
 .saisie:focus { outline: 2px solid var(--accent); border-radius: 12px; }
 .kg { display: inline-flex; align-items: baseline; gap: 4px; font-size: 1.6rem; font-weight: 800; }
 .kg .saisie { font-size: 1.8rem; width: 90px; }
+
+.lien-3d { display: block; margin-top: 10px; padding: 10px; text-align: center; border-radius: 12px;
+  background: linear-gradient(135deg, #1d4fd8, #0b2a8f); color: #fff; text-decoration: none; font-weight: 700; }

@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Coach 3D · MindSet Coaching</title>
+  <meta name="theme-color" content="#0a1f6b">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #0f1115; color: #f2f3f5; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+    .scene {
+      position: relative; height: 72dvh; overflow: hidden;
+      background: radial-gradient(ellipse at 50% 30%, #1d4fd8 0%, #0b2a8f 45%, #071a5c 100%);
+    }
+    .scene canvas { display: block; }
+    .titre { position: absolute; top: calc(14px + env(safe-area-inset-top)); width: 100%; text-align: center;
+      font-weight: 900; letter-spacing: 1.5px; font-size: 1.35rem; text-transform: uppercase; text-shadow: 0 2px 10px rgba(0,0,0,.4); }
+    .muscles { position: absolute; bottom: 12px; left: 0; right: 0; display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; padding: 0 10px; }
+    .m { background: rgba(0,0,0,.45); padding: 6px 10px; border-radius: 99px; font-size: .8rem; backdrop-filter: blur(6px); }
+    .m i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
+    .bas { padding: 14px 16px; }
+    select, button { width: 100%; padding: 13px; border-radius: 12px; border: 0; font-size: 1rem; font-family: inherit; margin-bottom: 10px; }
+    select { background: #1a1d24; color: #f2f3f5; }
+    button { background: #ff7a1a; color: #111; font-weight: 700; }
+    ol { margin: 4px 0 0 20px; color: #9aa0ab; line-height: 1.5; }
+    a { color: #9aa0ab; }
+  </style>
+</head>
+<body>
+  <div class="scene" id="scene">
+    <div class="titre" id="titre"></div>
+    <div class="muscles" id="muscles"></div>
+  </div>
+  <div class="bas">
+    <select id="choix"></select>
+    <button id="parler">🔊 Le coach m'explique</button>
+    <ol id="etapes"></ol>
+    <p style="margin-top:14px"><a href="index.html">← Retour à l'app</a></p>
+  </div>
+
+  <script src="js/illustrations.js"></script>
+  <script type="module">
+    import { Coach3D, musclesDe } from "./js/coach3d.js";
+
+    const NOMS = {
+      pectoraux: "Pectoraux", dorsaux: "Dorsaux", epaules: "Épaules", biceps: "Biceps", triceps: "Triceps",
+      avantbras: "Avant-bras", abdos: "Abdos", obliques: "Obliques", lombaires: "Lombaires", trapezes: "Trapèzes",
+      fessiers: "Fessiers", quadriceps: "Quadriceps", ischios: "Ischios", mollets: "Mollets"
+    };
+    const EXOS = ["Développé couché barre", "Presse à cuisses", "Tirage vertical poulie haute",
+      "Soulevé de terre roumain", "Élévations latérales haltères", "Extension triceps poulie haute", "Planche"];
+
+    const coach = new Coach3D(document.getElementById("scene"));
+    window.coach = coach;
+    const choix = document.getElementById("choix");
+    choix.innerHTML = EXOS.map(e => `<option>${e}</option>`).join("");
+
+    function texteMuscles(m) {
+      const p = m.principaux.map(x => NOMS[x].toLowerCase());
+      const s = m.secondaires.map(x => NOMS[x].toLowerCase());
+      return `Muscles travaillés : surtout les ${p.join(" et les ")}` + (s.length ? `, avec l'aide des ${s.join(", des ")}.` : ".");
+    }
+
+    function montrer(nom) {
+      coach.jouer(nom);
+      document.getElementById("titre").textContent = nom;
+      const m = musclesDe(nom);
+      document.getElementById("muscles").innerHTML =
+        m.principaux.map(x => `<span class="m"><i style="background:#e3283a"></i>${NOMS[x]}</span>`).join("") +
+        m.secondaires.map(x => `<span class="m"><i style="background:#f2a0a8"></i>${NOMS[x]}</span>`).join("");
+      const ill = illustration(nom);
+      document.getElementById("etapes").innerHTML = ill ? ill.etapes.map(e => `<li>${e}</li>`).join("") : "";
+    }
+
+    // La voix du coach (synthèse vocale du téléphone, en français)
+    function parler(nom) {
+      if (!("speechSynthesis" in window)) return;
+      speechSynthesis.cancel();
+      const ill = illustration(nom);
+      const texte = `${nom}. ${texteMuscles(musclesDe(nom))} ${ill ? ill.etapes.join(" ") : ""}`;
+      const u = new SpeechSynthesisUtterance(texte);
+      u.lang = "fr-FR";
+      const voix = speechSynthesis.getVoices().find(v => v.lang.startsWith("fr"));
+      if (voix) u.voice = voix;
+      u.rate = 1.0;
+      speechSynthesis.speak(u);
+    }
+
+    choix.addEventListener("change", () => montrer(choix.value));
+    document.getElementById("parler").addEventListener("click", () => parler(choix.value));
+    const depart = decodeURIComponent(location.hash.slice(1));
+    if (EXOS.includes(depart)) choix.value = depart;
+    montrer(choix.value);
+  </script>
+</body>
+</html>

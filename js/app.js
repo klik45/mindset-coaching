@@ -11,6 +11,10 @@ const LIEUX = {
   tractions: { nom: "Tractions", emoji: "🧗", couleur: "tractions", resume: "Barre à la maison, étape par étape" }
 };
 
+// Exercices qui ont déjà leur animation 3D (prototype)
+const COACH_3D = ["Développé couché barre", "Presse à cuisses", "Tirage vertical poulie haute",
+  "Soulevé de terre roumain", "Élévations latérales haltères", "Extension triceps poulie haute", "Planche"];
+
 /* ---------- Petits outils ---------- */
 
 function debutSemaine(date = new Date()) {
@@ -270,7 +274,8 @@ function ecranSeance(d) {
           ${ill ? `<details class="comment"><summary>Comment faire ?</summary>
             <div class="deux-photos"><figure><img src="${ill.photos[0]}" alt=""><figcaption>Départ</figcaption></figure>
             <figure><img src="${ill.photos[1]}" alt=""><figcaption>Arrivée</figcaption></figure></div>
-            <ol class="etapes">${ill.etapes.map(x => `<li>${esc(x)}</li>`).join("")}</ol></details>` : ""}
+            <ol class="etapes">${ill.etapes.map(x => `<li>${esc(x)}</li>`).join("")}</ol>
+            ${COACH_3D.includes(e.nom) ? `<a class="lien-3d" href="coach.html#${encodeURIComponent(e.nom)}">🧍 Voir le coach 3D</a>` : ""}</details>` : ""}
         </div>`;
     }).join("");
     return `<div class="bloc"><h3>${esc(b.titre)}</h3>${b.description ? `<p class="descr">${esc(b.description)}</p>` : ""}${exos}</div>`;

@@ -4,7 +4,7 @@
    pour qu'elle s'ouvre même sans réseau (ex: au sous-sol de la salle).
    À CHAQUE mise à jour de l'app, augmente le numéro de VERSION.
    =========================================================== */
-const VERSION = "mindset-v4";
+const VERSION = "mindset-v5";
 const FICHIERS = [
   "./",
   "./index.html",
@@ -14,6 +14,9 @@ const FICHIERS = [
   "./js/generateur.js",
   "./js/illustrations.js",
   "./js/lecteur.js",
+  "./js/coach3d.js",
+  "./js/vendor/three.module.min.js",
+  "./coach.html",
   "./js/app.js",
   "./manifest.webmanifest",
   "./icons/icon-192.png",
