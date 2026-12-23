@@ -276,3 +276,16 @@ body.mode-lecteur { padding-bottom: 0; }
 
 .lien-3d { display: block; margin-top: 10px; padding: 10px; text-align: center; border-radius: 12px;
   background: linear-gradient(135deg, #1d4fd8, #0b2a8f); color: #fff; text-decoration: none; font-weight: 700; }
+
+/* ---------- Supersets, changement de machine, notes ---------- */
+.titre-superset { font-size: 1.05rem; margin: 18px 0 8px; display: flex; justify-content: space-between; align-items: baseline; }
+.titre-superset span { color: var(--texte-doux); font-size: .85rem; font-weight: 500; }
+.apercu li { line-height: 1.4; margin-bottom: 8px; }
+.apercu strong { color: var(--texte); }
+.aide { color: var(--texte-doux); font-size: .85rem; line-height: 1.5; margin: 10px 0 12px; }
+.lecteur.changement { --ton: #ffc233; }
+.lec-notes { background: var(--carte); border-radius: 14px; padding: 10px 14px; margin: 14px 0; text-align: left; }
+.note { display: grid; grid-template-columns: 1fr 86px 86px; align-items: center; gap: 8px; padding: 8px 0; font-size: .9rem; }
+.note label { color: var(--texte-doux); font-size: .8rem; white-space: nowrap; }
+.note input { width: 52px; padding: 9px 4px; border-radius: 10px; border: 1px solid #2f3440; background: var(--carte-2);
+  color: var(--texte); font: inherit; font-size: 16px; font-weight: 700; text-align: center; }

@@ -18,8 +18,8 @@ Uniquement dans le navigateur de l'appareil utilisé. Rien n'est envoyé sur Int
 
 - [x] Étape 1 : base de l'app, installable
 - [x] Étape 2 : mise en ligne (GitHub Pages) et installation sur l'iPhone
-- [x] Étape 3 : générateur de séance (salle : full body du jour lundi→week-end ; tractions à la maison par niveaux, maison kettlebell 16 kg, extérieur course / corde)
-- [x] Étape 4 : lecteur de séance (minuteur, Tabata, photos des exercices, saisie des répétitions et charges)
+- [x] Étape 3 : générateur de séance (salle : full body du jour en supersets, 3 séries par muscle ; tractions à la maison par niveaux, maison kettlebell 16 kg, extérieur course / corde)
+- [x] Étape 4 : lecteur de séance (minuteur, Tabata, cloche même écran verrouillé, temps pour changer de machine, photos des exercices, saisie des répétitions et charges)
 - [~] Étape 5 : suivi des séances (historique de base fait)
 - [ ] Étape 6 : objectifs et progression (poids, régularité, force)
 - [ ] Étape 7 : avant / après (photos, poids, force)

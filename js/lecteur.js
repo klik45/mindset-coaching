@@ -2,13 +2,17 @@
    lecteur.js — le "lecteur" de séance (minuteur + Tabata)
    Il transforme la séance en une suite de "phases" :
    échauffement → effort → récup → effort → … → retour au calme.
-   Pendant chaque récup, tu notes tes répétitions (et la charge).
+   En superset, tu notes une seule fois par exercice, au changement
+   de machine ou à la fin de la séance.
    =========================================================== */
 
 const Lecteur = {
   seance: null, phases: [], index: 0,
-  finPhase: 0, enPause: false, restePause: 0,
-  debut: 0, minuterie: null, log: {}, audio: null, verrou: null,
+  debuts: [], total: 0,          // seconde de départ de chaque phase, durée totale
+  piste: null, urlPiste: null,   // la bande-son de la séance (cloches + silences)
+  sonMaitre: false,              // vrai = c'est la bande-son qui donne l'heure
+  origine: 0, posPause: 0, enPause: false,
+  debut: 0, minuterie: null, log: {}, notes: {}, verrou: null,
   confirmeQuitter: false, imageAlternee: 0,
 
   /* ---------- 1. Construire la liste des phases ---------- */
@@ -28,6 +32,22 @@ const Lecteur = {
             P.push({ type: "travail", duree: iv.travail, exo: e, i, tour: t, tours: iv.tours, nb: n });
             const finTour = i === n - 1 && t < iv.tours && iv.reposEntreTours;
             P.push({ type: "recup", duree: finTour ? iv.reposEntreTours : iv.repos, noter: e.noterReps ? { e, i, tour: t } : null });
+          });
+        } else if (iv.mode === "superset") {
+          // Les exercices d'un même muscle vont ensemble : 3 séries, puis on change de machine
+          const groupes = [];
+          ex.forEach((e, i) => (groupes[e.paire] = groupes[e.paire] || []).push({ e, i }));
+          P.push({ type: "changement", duree: iv.changement });
+          groupes.forEach((g, gi) => {
+            for (let s = 1; s <= iv.series; s++) {
+              g.forEach(({ e, i }, k) => {
+                P.push({ type: "travail", duree: iv.travail, exo: e, i, superset: true,
+                  info: `${e.membreNom} · Série ${s}/${iv.series}${g.length > 1 ? ` · Exercice ${"AB"[k]}` : ""}` });
+                if (k < g.length - 1) P.push({ type: "recup", duree: iv.enchaine, enchaine: true });
+                else if (s < iv.series) P.push({ type: "recup", duree: iv.repos });
+              });
+            }
+            P.push({ type: "changement", duree: iv.changement, fini: g.map(x => x.i) });
           });
         } else if (iv.mode === "tabata") {
           ex.forEach((e, i) => {
@@ -54,84 +74,117 @@ const Lecteur = {
       }
     });
     // Chaque phase connaît la suivante (pour afficher « Ensuite : … »)
-    P.forEach((p, k) => (p.suivante = P.slice(k + 1).find(q => q.type !== "recup") || null));
+    P.forEach((p, k) => (p.suivante = P.slice(k + 1).find(q => q.type !== "recup" && q.type !== "changement") || null));
     return P;
   },
 
   /* ---------- 2. Démarrer / arrêter ---------- */
   demarrer(seance) {
+    this.arreter();
     this.seance = seance;
     this.phases = this.construirePhases(seance);
-    this.index = 0; this.log = {}; this.enPause = false; this.confirmeQuitter = false;
+    this.debuts = []; this.total = 0;
+    this.phases.forEach(p => { this.debuts.push(this.total); this.total += p.duree; });
+    this.index = 0; this.log = {}; this.notes = {}; this.enPause = false; this.confirmeQuitter = false;
     this.debut = Date.now();
-    this.finPhase = Date.now() + this.phases[0].duree * 1000;
-    this.preparerSon();
+    this.origine = Date.now();
+    this.lancerPiste();
     this.garderEcranAllume();
     document.body.classList.add("mode-lecteur");
     this.rendre();
-    clearInterval(this.minuterie);
     this.minuterie = setInterval(() => this.tic(), 250);
   },
 
-  arreter() {
+  arreter(laisserFinirSon = false) {
     clearInterval(this.minuterie);
     this.minuterie = null;
+    this.sonMaitre = false;
+    if (this.piste && !laisserFinirSon) this.piste.pause();
     document.body.classList.remove("mode-lecteur");
     if (this.verrou) { this.verrou.release().catch(() => {}); this.verrou = null; }
   },
 
   actif() { return this.minuterie !== null; },
 
-  /* ---------- 3. Le tic-tac (4 fois par seconde) ---------- */
+  /* ---------- 3. L'heure de la séance ----------
+     Toute la séance (cloches + silences) est UN seul fichier son.
+     L'iPhone continue de le jouer écran verrouillé, alors qu'il
+     endort les minuteurs classiques. */
+  position() {
+    if (this.enPause) return this.posPause;
+    return this.sonMaitre ? this.piste.currentTime : (Date.now() - this.origine) / 1000;
+  },
+
+  phaseA(pos) {
+    let k = this.phases.length - 1;
+    while (k > 0 && this.debuts[k] > pos + 0.05) k--;
+    return k;
+  },
+
   tic() {
     if (this.enPause) return;
-    const reste = Math.ceil((this.finPhase - Date.now()) / 1000);
-    if (reste <= 0) { this.passer(true); return; }
-    if (reste <= 3 && reste !== this.dernierBip) { this.bip(660, 0.12); this.dernierBip = reste; }
+    const pos = this.position();
+    if (pos >= this.total) { this.terminer(); return; }
+    const k = this.phaseA(pos);
+    if (k !== this.index) {
+      this.index = k;
+      this.confirmeQuitter = false;
+      this.vibrer(this.phases[k].type === "travail" ? [300, 100, 300] : [200]);
+      this.rendre();
+    }
     // Les 2 photos alternent toutes les 1,2 s pour montrer le mouvement
-    const img = document.querySelector(".lec-photo img");
-    if (img && img.dataset.photos) {
+    const img = document.querySelector(".lec-photo img[data-photos]");
+    if (img) {
       const n = Math.floor(Date.now() / 1200) % 2;
       if (n !== this.imageAlternee) { this.imageAlternee = n; img.src = img.dataset.photos.split("|")[n]; }
     }
-    this.majTemps(reste);
+    this.majTemps();
   },
 
-  majTemps(reste) {
+  reste() {
+    const p = this.phases[this.index];
+    return Math.min(p.duree, Math.max(0, Math.ceil(this.debuts[this.index] + p.duree - this.position())));
+  },
+
+  majTemps() {
+    const reste = this.reste();
+    const fait = this.debuts[this.index] + this.phases[this.index].duree - reste;
     const el = document.getElementById("lec-temps");
     if (el) el.textContent = this.mmss(reste);
-    const total = this.phases.reduce((s, p) => s + p.duree, 0);
-    const fait = this.phases.slice(0, this.index).reduce((s, p) => s + p.duree, 0) + (this.phases[this.index].duree - reste);
     const barre = document.getElementById("lec-barre");
-    if (barre) barre.style.width = `${Math.min(100, (fait / total) * 100)}%`;
+    if (barre) barre.style.width = `${Math.min(100, (fait / this.total) * 100)}%`;
     const restant = document.getElementById("lec-restant");
-    if (restant) restant.textContent = `${this.mmss(total - fait)} restantes`;
+    if (restant) restant.textContent = `${this.mmss(this.total - fait)} restantes`;
   },
 
-  passer(auto = false) {
+  passer() {
+    if (this.index + 1 >= this.phases.length) { this.terminer(); return; }
     this.index++;
-    this.dernierBip = null;
-    if (this.index >= this.phases.length) { this.terminer(); return; }
-    const p = this.phases[this.index];
-    // Si on était en retard (écran verrouillé), on garde le vrai temps
-    this.finPhase = (auto ? this.finPhase : Date.now()) + p.duree * 1000;
-    if (this.finPhase < Date.now()) this.finPhase = Date.now() + p.duree * 1000;
-    this.bip(p.type === "travail" ? 990 : 520, 0.35);
-    this.vibrer(p.type === "travail" ? [300, 100, 300] : [200]);
+    const pos = this.debuts[this.index];
+    this.posPause = pos;
+    this.origine = Date.now() - pos * 1000;
+    if (this.piste) this.piste.currentTime = pos;
     this.confirmeQuitter = false;
     this.rendre();
   },
 
-  basculerPause() {
-    if (this.enPause) {
-      this.finPhase = Date.now() + this.restePause;
-      this.enPause = false;
-    } else {
-      this.restePause = this.finPhase - Date.now();
-      this.enPause = true;
-    }
+  mettreEnPause() {
+    if (this.enPause) return;
+    this.posPause = this.position();
+    this.enPause = true;
+    if (this.piste) this.piste.pause();
     this.rendre();
   },
+
+  reprendre() {
+    if (!this.enPause) return;
+    this.enPause = false;
+    this.origine = Date.now() - this.posPause * 1000;
+    if (this.piste) { this.piste.currentTime = this.posPause; this.jouerPiste(); }
+    this.rendre();
+  },
+
+  basculerPause() { this.enPause ? this.reprendre() : this.mettreEnPause(); },
 
   /* ---------- 4. Affichage d'une phase ---------- */
   mmss(s) {
@@ -160,18 +213,30 @@ const Lecteur = {
 
   rendre() {
     const p = this.phases[this.index];
-    const reste = this.enPause ? Math.ceil(this.restePause / 1000) : Math.ceil((this.finPhase - Date.now()) / 1000);
-    const noms = { echauffement: "ÉCHAUFFEMENT", travail: "EFFORT", recup: p.active ? "RÉCUP ACTIVE" : "RÉCUP", calme: "RETOUR AU CALME" };
+    const reste = this.reste();
+    const noms = { echauffement: "ÉCHAUFFEMENT", travail: "EFFORT", recup: p.active ? "RÉCUP ACTIVE" : p.enchaine ? "ENCHAÎNE" : "RÉCUP", changement: "CHANGE DE MACHINE", calme: "RETOUR AU CALME" };
     let centre = "";
 
     if (p.type === "travail" && p.exo) {
-      const info = p.tours ? `${p.libelleTour || "Tour"} ${p.tour}/${p.tours}${p.nb && !p.libelleTour ? ` · Exercice ${p.i + 1}/${p.nb}` : ""}` : "";
+      const info = p.info ? p.info : p.tours ? `${p.libelleTour || "Tour"} ${p.tour}/${p.tours}${p.nb && !p.libelleTour ? ` · Exercice ${p.i + 1}/${p.nb}` : ""}` : "";
       centre = `
         <p class="lec-info">${info}</p>
         <h2 class="lec-nom">${esc(p.exo.nom)}</h2>
-        <p class="lec-presc">${esc(p.emom ? p.exo.prescription + " puis repos" : p.exo.prescription || "")}</p>
+        <p class="lec-presc">${esc(p.superset ? (p.exo.unCote ? "Change de côté au double bip" : "Continue jusqu'à la cloche") : p.emom ? p.exo.prescription + " puis repos" : p.exo.prescription || "")}</p>
         ${this.blocPhoto(p.exo.nom)}
         ${this.blocEtapes(p.exo.nom)}`;
+    } else if (p.type === "changement") {
+      const s = p.suivante, apres = this.phases.slice(this.index + 1).filter(q => q.type === "travail");
+      const b = s && s.exo && apres[1] && apres[1].exo !== s.exo && apres[1].exo.paire === s.exo.paire ? apres[1].exo : null;
+      const nom = this.libelleSuivante(s);
+      const kg = e => { const c = e && e.noterKg && Stockage.lire().charges[e.nom]; return c ? ` · ${c} kg la dernière fois` : ""; };
+      centre = `
+        <p class="lec-info">${s && s.exo ? `Prochain muscle : ${esc(s.exo.membreNom || "")}` : "Dernière étape"}</p>
+        <h2 class="lec-nom">${esc(nom)}</h2>
+        <p class="lec-presc">Installe-toi et règle la charge${s ? esc(kg(s.exo)) : ""}</p>
+        ${b ? `<div class="lec-ensuite">${this.blocPhoto(b.nom, true)}<div><small>Prépare aussi, juste après</small><strong>${esc(b.nom)}</strong><small>${esc(kg(b).slice(3))}</small></div></div>` : ""}
+        ${p.fini ? `<div class="lec-notes"><p class="lec-question petit">Note ce que tu viens de faire (ou plus tard, à la fin)</p>${this.lignesNotes(p.fini)}</div>` : ""}
+        ${this.blocPhoto(nom)}`;
     } else if (p.type === "recup") {
       centre = p.noter ? this.blocNoter(p.noter) : (p.exo ? `<h2 class="lec-nom">${esc(p.exo.nom)}</h2><p class="lec-presc">${esc(p.exo.conseil || "")}</p>` : `<p class="lec-respire">Respire 😮‍💨</p>`);
       if (p.suivante) centre += `
@@ -201,11 +266,40 @@ const Lecteur = {
         </div>
       </div>`;
     this.imageAlternee = 0;
-    this.majTemps(reste);
+    this.majTemps();
     window.scrollTo(0, 0);
   },
 
-  /* ---------- 5. Noter les répétitions pendant la récup ---------- */
+  /* ---------- 5a. Supersets : une seule note par exercice ---------- */
+  exosSuperset() {
+    const b = this.seance.blocs.find(x => x.intervalles && x.intervalles.mode === "superset");
+    return b ? b.exercices : [];
+  },
+
+  note(i) {
+    if (!this.notes[i]) {
+      const e = this.exosSuperset()[i], d = Stockage.lire(), avant = d.dernier[e.nom];
+      this.notes[i] = { reps: (avant && avant.reps[0]) || 0, kg: e.noterKg ? d.charges[e.nom] || 0 : null };
+    }
+    return this.notes[i];
+  },
+
+  lignesNotes(indices) {
+    const exos = this.exosSuperset();
+    return indices.filter(i => exos[i].noterReps).map(i => {
+      const n = this.note(i), nom = esc(exos[i].nom);
+      return `<div class="note"><span>${nom}</span>
+        <label><input type="number" inputmode="numeric" min="0" placeholder="–" value="${n.reps || ""}" data-note="reps" data-i="${i}" aria-label="Répétitions par série, ${nom}"> rép.</label>
+        ${n.kg === null ? `<label></label>` : `<label><input type="number" inputmode="decimal" min="0" step="0.5" placeholder="–" value="${n.kg || ""}" data-note="kg" data-i="${i}" aria-label="Charge en kg, ${nom}"> kg</label>`}</div>`;
+    }).join("");
+  },
+
+  noter(i, champ, valeur) {
+    const v = Math.max(0, Number(String(valeur).replace(",", ".")) || 0);
+    this.note(i)[champ] = champ === "reps" ? Math.round(v) : Math.round(v * 10) / 10;
+  },
+
+  /* ---------- 5b. Autres formats : noter les répétitions pendant la récup ---------- */
   cle(i, tour) { return `${i}-${tour}`; },
 
   blocNoter({ e, i, tour, total }) {
@@ -262,6 +356,14 @@ const Lecteur = {
 
   /* ---------- 6. Fin de séance ---------- */
   resultats() {
+    const exos = this.exosSuperset();
+    if (exos.length) {
+      const series = this.seance.blocs.find(x => x.intervalles).intervalles.series;
+      return exos.map((e, i) => {
+        const n = e.noterReps ? this.note(i) : { reps: 0, kg: null };
+        return { nom: e.nom, reps: n.reps ? Array(series).fill(n.reps) : [], kg: n.kg };
+      });
+    }
     const parExo = {};
     Object.values(this.log).sort((a, b) => a.tour - b.tour).forEach(l => {
       if (!parExo[l.nom]) parExo[l.nom] = { nom: l.nom, reps: [], kg: l.kg };
@@ -272,10 +374,13 @@ const Lecteur = {
   },
 
   terminer() {
-    this.arreter();
+    // Fin naturelle : on laisse sonner la dernière cloche
+    const dejaFinie = !this.actif();
+    this.arreter(!dejaFinie && this.position() >= this.total - 0.5);
     const res = this.resultats();
     const duree = Math.round((Date.now() - this.debut) / 1000);
-    this.dureeReelle = duree;
+    if (!dejaFinie) this.dureeReelle = duree;
+    const superset = this.exosSuperset();
     const lignes = res.map(r => `
       <tr><td>${esc(r.nom)}${r.kg ? `<small>${r.kg} kg</small>` : ""}</td>
       <td>${r.reps.join(" · ")}</td><td><strong>${r.reps.reduce((a, b) => a + b, 0)}</strong></td></tr>`).join("");
@@ -283,12 +388,12 @@ const Lecteur = {
       <div class="fin-seance">
         <div class="grand-emoji">🎉</div>
         <h2 class="lec-nom">Séance terminée !</h2>
-        <p class="sous-titre">${esc(this.seance.titre)} · ${Math.round(duree / 60)} min</p>
-        ${res.length ? `<table class="recap"><thead><tr><th>Exercice</th><th>Par tour</th><th>Total</th></tr></thead><tbody>${lignes}</tbody></table>` : ""}
+        <p class="sous-titre">${esc(this.seance.titre)} · ${Math.round(this.dureeReelle / 60)} min</p>
+        ${superset.length ? `<div class="lec-notes"><p class="lec-question petit">Répétitions par série et charge (facultatif)</p>${this.lignesNotes(superset.map((_, i) => i))}</div>`
+          : res.length ? `<table class="recap"><thead><tr><th>Exercice</th><th>Par tour</th><th>Total</th></tr></thead><tbody>${lignes}</tbody></table>` : ""}
         <button class="btn-principal" data-action="lec-enregistrer">💾 Enregistrer la séance</button>
       </div>`;
-    this.bip(990, 0.5);
-    this.vibrer([300, 100, 300, 100, 300]);
+    if (!dejaFinie) this.vibrer([300, 100, 300, 100, 300]);
   },
 
   enregistrer() {
@@ -300,7 +405,7 @@ const Lecteur = {
       dureeSec: this.dureeReelle || 0, resultats: res
     });
     res.forEach(r => {
-      d.dernier[r.nom] = { reps: r.reps, kg: r.kg, date: new Date().toISOString() };
+      if (r.reps.length) d.dernier[r.nom] = { reps: r.reps, kg: r.kg, date: new Date().toISOString() };
       if (r.kg) d.charges[r.nom] = r.kg;
     });
     d.seanceEnCours = null;
@@ -309,23 +414,65 @@ const Lecteur = {
   },
 
   /* ---------- 7. Son, vibration, écran allumé ---------- */
-  preparerSon() {
-    try {
-      this.audio = this.audio || new (window.AudioContext || window.webkitAudioContext)();
-      this.audio.resume();
-    } catch (e) { this.audio = null; }
+  modeSon() { return Stockage.lire().reglages.salle.son; },
+
+  reglerSessionAudio() {
+    // iPhone récent : "playback" = sonne écran verrouillé ; "ambient" = se mélange à ta musique
+    try { if (navigator.audioSession) navigator.audioSession.type = this.modeSon() === "musique" ? "ambient" : "playback"; } catch (e) { /* pas grave */ }
   },
 
-  bip(freq, duree) {
-    if (!this.audio) return;
+  lancerPiste() {
     try {
-      const o = this.audio.createOscillator(), g = this.audio.createGain();
-      o.frequency.value = freq; o.type = "sine";
-      g.gain.setValueAtTime(0.25, this.audio.currentTime);
-      g.gain.exponentialRampToValueAtTime(0.001, this.audio.currentTime + duree);
-      o.connect(g); g.connect(this.audio.destination);
-      o.start(); o.stop(this.audio.currentTime + duree);
-    } catch (e) { /* pas de son, pas grave */ }
+      if (!this.piste) {
+        this.piste = new Audio();
+        // Pause venue de l'extérieur : appel téléphonique, écran verrouillé, écouteurs débranchés
+        this.piste.addEventListener("pause", () => {
+          if (this.actif() && !this.enPause && this.sonMaitre && !this.piste.ended) this.mettreEnPause();
+        });
+        this.piste.addEventListener("ended", () => { if (this.actif() && this.sonMaitre) this.terminer(); });
+      }
+      if (this.urlPiste) URL.revokeObjectURL(this.urlPiste);
+      this.urlPiste = URL.createObjectURL(Sons.piste(this.phases));
+      this.piste.src = this.urlPiste;
+      this.reglerSessionAudio();
+      this.jouerPiste();
+      this.commandesVerrouillage();
+    } catch (e) { console.warn("Son impossible", e); this.piste = null; this.sonMaitre = false; }
+  },
+
+  jouerPiste() {
+    const promesse = this.piste.play();
+    this.sonMaitre = this.modeSon() !== "musique";
+    if (promesse) promesse.catch(err => {
+      if (err.name === "AbortError" || !this.actif()) return;
+      // Son refusé (page rechargée par ex.) : on attend un appui sur « Reprendre »
+      if (err.name === "NotAllowedError") this.mettreEnPause();
+      else { // fichier son illisible : le minuteur continue sans son
+        const pos = this.position();
+        this.sonMaitre = false; this.origine = Date.now() - pos * 1000; this.piste = null;
+      }
+    });
+  },
+
+  // Boutons lecture / pause / suivant sur l'écran verrouillé
+  commandesVerrouillage() {
+    if (!("mediaSession" in navigator)) return;
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({ title: this.seance.titre, artist: "MindSet Coaching",
+        artwork: [{ src: "icons/icon-512.png", sizes: "512x512", type: "image/png" }] });
+      navigator.mediaSession.setActionHandler("play", () => this.actif() && this.reprendre());
+      navigator.mediaSession.setActionHandler("pause", () => this.actif() && this.mettreEnPause());
+      navigator.mediaSession.setActionHandler("nexttrack", () => this.actif() && this.passer());
+    } catch (e) { /* pas grave */ }
+  },
+
+  // Petit exemple : 3 bips, début de série, puis fin de série
+  testerSon() {
+    this.reglerSessionAudio();
+    const a = this.essai = new Audio(URL.createObjectURL(Sons.piste([
+      { type: "recup", duree: 4 }, { type: "travail", duree: 6 }])));
+    a.play().catch(() => message("Le son n'a pas pu démarrer."));
+    message("3 bips → 1 cloche : début · 3 cloches : fin");
   },
 
   vibrer(motif) {
@@ -341,5 +488,11 @@ const Lecteur = {
 
 // Si l'app repasse au premier plan, on redemande l'écran allumé
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && Lecteur.actif()) Lecteur.garderEcranAllume();
+  if (document.visibilityState !== "visible" || !Lecteur.actif()) return;
+  Lecteur.garderEcranAllume();
+  // Mode « avec ma musique » : on recale les cloches sur l'heure réelle
+  if (Lecteur.piste && !Lecteur.enPause && !Lecteur.sonMaitre) {
+    Lecteur.piste.currentTime = Math.min(Lecteur.position(), Lecteur.total);
+    Lecteur.jouerPiste();
+  }
 });

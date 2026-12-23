@@ -134,16 +134,69 @@ const SAUTS_CORDE = [
 
 /* ===========================================================
    PROGRAMME SALLE : un full body différent pour chaque jour
+   Chaque ligne = un SUPERSET : [muscle, exercice A, exercice B]
+   → les 2 exercices travaillent le même muscle, on fait 3 séries,
+   puis seulement après on change de machine.
+   L'exercice B se fait presque toujours à côté de la machine A.
+   Selon la durée choisie, l'app prend les 2, 4 ou 6 premiers.
    (les noms doivent exister dans GROUPES_SALLE ci-dessus)
    =========================================================== */
 const PROGRAMME_SALLE = {
-  lundi:    { nom: "Full body A", exercices: ["Presse à cuisses", "Développé couché barre", "Tirage vertical poulie haute", "Soulevé de terre roumain", "Élévations latérales haltères", "Extension triceps poulie haute", "Planche"] },
-  mardi:    { nom: "Full body B", exercices: ["Goblet squat haltère", "Rowing haltère un bras", "Développé militaire haltères assis", "Leg curl allongé", "Curl haltères alterné", "Extension triceps poulie haute", "Crunch à la poulie"] },
-  mercredi: { nom: "Full body C", exercices: ["Fentes marchées haltères", "Développé incliné haltères", "Tirage horizontal poulie", "Hip thrust", "Face pull poulie", "Curl marteau", "Relevé de jambes"] },
-  jeudi:    { nom: "Full body D", exercices: ["Squat barre", "Chest press machine", "Tractions assistées", "Leg extension", "Curl marteau", "Barre au front", "Gainage latéral"] },
-  vendredi: { nom: "Full body E", exercices: ["Presse à cuisses", "Shoulder press machine", "Rowing barre buste penché", "Soulevé de terre roumain", "Pec deck (butterfly)", "Mollets debout machine", "Pallof press"] },
-  weekend:  { nom: "Full body week-end", exercices: ["Goblet squat haltère", "Pompes", "Tirage vertical poulie haute", "Leg curl allongé", "Élévations latérales haltères", "Curl barre EZ", "Planche"] }
+  lundi: { nom: "Full body A", supersets: [
+    ["quadriceps", "Presse à cuisses", "Goblet squat haltère"],
+    ["pectoraux", "Développé couché barre", "Pompes"],
+    ["dos", "Tirage vertical poulie haute", "Pull-over poulie haute"],
+    ["triceps", "Extension triceps poulie haute", "Dips sur banc"],
+    ["epaules", "Développé militaire haltères assis", "Élévations latérales haltères"],
+    ["abdos", "Planche", "Relevé de jambes"]] },
+  mardi: { nom: "Full body B", supersets: [
+    ["ischios", "Hip thrust", "Soulevé de terre roumain"],
+    ["dos", "Tirage horizontal poulie", "Rowing haltère un bras"],
+    ["epaules", "Shoulder press machine", "Élévations latérales haltères"],
+    ["biceps", "Curl barre EZ", "Curl marteau"],
+    ["quadriceps", "Leg extension", "Fentes marchées haltères"],
+    ["abdos", "Crunch à la poulie", "Pallof press"]] },
+  mercredi: { nom: "Full body C", supersets: [
+    ["quadriceps", "Leg extension", "Fentes marchées haltères"],
+    ["pectoraux", "Développé incliné haltères", "Pompes"],
+    ["dos", "Tractions assistées", "Rowing haltère un bras"],
+    ["abdos", "Gainage latéral", "Relevé de jambes"],
+    ["biceps", "Curl haltères alterné", "Curl marteau"],
+    ["epaules", "Face pull poulie", "Oiseau (arrière d'épaule)"]] },
+  jeudi: { nom: "Full body D", supersets: [
+    ["ischios", "Leg curl allongé", "Soulevé de terre roumain"],
+    ["pectoraux", "Chest press machine", "Pompes"],
+    ["epaules", "Développé militaire haltères assis", "Élévations latérales haltères"],
+    ["triceps", "Barre au front", "Dips sur banc"],
+    ["dos", "Tirage vertical poulie haute", "Pull-over poulie haute"],
+    ["abdos", "Planche", "Relevé de jambes"]] },
+  vendredi: { nom: "Full body E", supersets: [
+    ["quadriceps", "Squat barre", "Fentes marchées haltères"],
+    ["dos", "Rowing barre buste penché", "Rowing haltère un bras"],
+    ["pectoraux", "Pec deck (butterfly)", "Pompes"],
+    ["biceps", "Curl pupitre machine", "Curl haltères alterné"],
+    ["ischios", "Hip thrust", "Soulevé de terre roumain"],
+    ["abdos", "Crunch à la poulie", "Pallof press"]] },
+  weekend: { nom: "Full body week-end", supersets: [
+    ["quadriceps", "Goblet squat haltère", "Fentes marchées haltères"],
+    ["pectoraux", "Développé couché barre", "Pompes"],
+    ["dos", "Tirage vertical poulie haute", "Pull-over poulie haute"],
+    ["triceps", "Extension nuque haltère", "Dips sur banc"],
+    ["epaules", "Oiseau (arrière d'épaule)", "Élévations latérales haltères"],
+    ["abdos", "Planche", "Gainage latéral"]] }
 };
+
+/* Supersets à la maison : même principe, avec la kettlebell */
+const MEMBRES_MAISON = {
+  jambes: { nom: "Cuisses", exercices: ["Goblet squat", "Fentes arrière goblet", "Thruster kettlebell"] },
+  haut: { nom: "Haut du corps", exercices: ["Pompes", "Clean & press un bras", "Rowing kettlebell un bras", "High pull kettlebell"] },
+  arriere: { nom: "Fessiers / arrière cuisses", exercices: ["Swing kettlebell 2 mains", "Soulevé de terre kettlebell"] },
+  abdos: { nom: "Abdos / gainage", exercices: ["Russian twist kettlebell", "Mountain climbers", "Planche"] }
+};
+
+// Exercices où il faut changer de côté à la moitié du temps (double bip)
+const UN_COTE = ["Rowing haltère un bras", "Gainage latéral", "Pallof press",
+  "Rowing kettlebell un bras", "Clean & press un bras"];
 
 const NOMS_JOURS = { lundi: "Lundi", mardi: "Mardi", mercredi: "Mercredi", jeudi: "Jeudi", vendredi: "Vendredi", weekend: "Week-end" };
 

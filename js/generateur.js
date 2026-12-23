@@ -119,11 +119,7 @@ const Generateur = {
     const memeType = dispo.filter(e => e.type === actuel.type);
     const nouveau = this.hasard(memeType.length ? memeType : dispo);
     if (seance.params.reglages) {
-      const r = seance.params.reglages;
-      bloc.exercices[index] = { nom: nouveau.nom, groupe: actuel.groupe, type: nouveau.type, conseil: nouveau.conseil,
-        prescription: nouveau.type === "gainage" ? `${r.travail} s de maintien` : `${r.travail} s · max de répétitions propres`,
-        echangeable: true, noterReps: nouveau.type !== "gainage",
-        noterKg: nouveau.type !== "gainage" && !["Pompes", "Tractions assistées", "Dips sur banc"].includes(nouveau.nom) };
+      bloc.exercices[index] = this.exoSalle(nouveau.nom, actuel.paire, seance.params.reglages);
     } else {
       bloc.exercices[index] = {
         nom: nouveau.nom, groupe: actuel.groupe, type: nouveau.type, conseil: nouveau.conseil,
@@ -137,21 +133,24 @@ const Generateur = {
      MAISON : kettlebell 16 kg, 30 min
      =========================================================== */
   FORMATS_MAISON: {
-    circuit: { nom: "Circuit", description: "4 tours de 5 exercices : 40 s d'effort, 20 s de récup, 1 min entre les tours." },
+    superset: { nom: "Supersets", description: "3 supersets : 2 exercices enchaînés pour le même muscle, 3 séries de 40 s chacun, puis on passe au muscle suivant." },
     emom: { nom: "EMOM 20 min", description: "Au début de chaque minute, fais les répétitions demandées, puis récupère le reste de la minute. 4 exercices en boucle, 5 tours." },
     tabata: { nom: "Tabata kettlebell", description: "4 blocs de Tabata : 8 × (20 s d'effort / 10 s de récup), 1 min de pause entre les blocs." }
   },
 
   maison({ format = "surprise", kg = 16 }) {
     if (format === "surprise") format = this.hasard(Object.keys(this.FORMATS_MAISON));
+    if (!this.FORMATS_MAISON[format]) format = "superset"; // ancien réglage « Circuit »
     const f = this.FORMATS_MAISON[format];
-    const nb = { circuit: 5, emom: 4, tabata: 4 }[format];
+    const nb = 4;
     const pioche = this.melanger(EXERCICES_MAISON.filter(e => e.nom !== "Planche" || format !== "emom")).slice(0, nb);
 
     let intervalles, exercices;
-    if (format === "circuit") {
-      intervalles = { travail: 40, repos: 20, tours: 4, reposEntreTours: 60, mode: "circuit" };
-      exercices = pioche.map(e => ({ nom: e.nom, conseil: e.conseil, prescription: "40 s", echangeable: true, noterReps: e.nom !== "Planche" }));
+    if (format === "superset") {
+      intervalles = { travail: 40, enchaine: 10, repos: 40, series: 3, changement: 45, mode: "superset" };
+      const membres = this.melanger(["jambes", "haut", this.hasard(["arriere", "abdos"])]);
+      exercices = membres.flatMap((m, paire) =>
+        this.melanger(MEMBRES_MAISON[m].exercices).slice(0, 2).map(nom => this.exoMaison(nom, m, paire)));
     } else if (format === "emom") {
       intervalles = { minute: 60, tours: 5, mode: "emom" };
       exercices = pioche.map(e => ({ nom: e.nom, conseil: e.conseil,
@@ -175,9 +174,23 @@ const Generateur = {
     };
   },
 
+  exoMaison(nom, membre, paire) {
+    const e = EXERCICES_MAISON.find(x => x.nom === nom);
+    if (!e) throw new Error("Exercice inconnu à la maison : " + nom);
+    return { nom, conseil: e.conseil, paire, membre, membreNom: MEMBRES_MAISON[membre].nom,
+      prescription: "3 × 40 s", echangeable: true, noterReps: nom !== "Planche", unCote: UN_COTE.includes(nom) };
+  },
+
   echangerMaison(seance, index) {
     const bloc = seance.blocs.find(b => b.type === "exercices");
     const dejaLa = bloc.exercices.map(e => e.nom);
+    if (seance.params.format === "superset") {
+      const a = bloc.exercices[index];
+      const choix = MEMBRES_MAISON[a.membre].exercices.filter(n => !dejaLa.includes(n));
+      if (!choix.length) return false;
+      bloc.exercices[index] = this.exoMaison(this.hasard(choix), a.membre, a.paire);
+      return true;
+    }
     const dispo = EXERCICES_MAISON.filter(e => !dejaLa.includes(e.nom) &&
       !(e.nom === "Planche" && seance.params.format === "emom"));
     if (!dispo.length) return false;
@@ -298,34 +311,55 @@ Object.assign(Generateur, {
     return ["weekend", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "weekend"][date.getDay()];
   },
 
-  /* ---------- SALLE : full body du jour, en circuit chronométré ---------- */
-  // r = réglages : duree (min), travail (s), recup (s), echauffement, calme
-  calculTours(nbExos, r) {
-    const dispo = (r.duree - 10) * 60; // 5 min d'échauffement + 5 min de retour au calme
-    return Math.max(1, Math.floor(dispo / (nbExos * (r.travail + r.recup))));
+  /* ---------- SALLE : full body du jour, en supersets chronométrés ---------- */
+  // r = réglages : style (superset / simple), duree (min), travail (s), recup (s),
+  //     changement (s, pour changer de machine), echauffement, calme
+  SERIES: 3,
+  ENCHAINE: 15, // secondes pour passer de l'exercice A à l'exercice B
+
+  exoSalle(nom, paire, r) {
+    const ex = this.trouverExercice(nom);
+    const gainage = ex.type === "gainage";
+    return { nom: ex.nom, groupe: ex.groupe, type: ex.type, conseil: ex.conseil,
+      paire, membreNom: GROUPES_SALLE[ex.groupe].nom,
+      prescription: `${this.SERIES} × ${r.travail} s${gainage ? " de maintien" : ""}`,
+      echangeable: true, unCote: UN_COTE.includes(ex.nom), noterReps: !gainage,
+      noterKg: !gainage && !["Pompes", "Tractions assistées", "Dips sur banc", "Relevé de jambes"].includes(ex.nom) };
+  },
+
+  // Combien de muscles tiennent dans la durée choisie, et le temps réel
+  planSalle(jour, r) {
+    const tous = PROGRAMME_SALLE[jour].supersets;
+    const simple = r.style === "simple";
+    const serie = simple ? r.travail : 2 * r.travail + this.ENCHAINE;
+    const bloc = this.SERIES * serie + (this.SERIES - 1) * r.recup + r.changement;
+    const dispo = (r.duree - 10) * 60 - r.changement; // 10 min = échauffement + retour au calme
+    const nb = Math.min(tous.length, Math.max(1, Math.floor(dispo / bloc)));
+    return {
+      supersets: tous.slice(0, nb).map(([g, a, b]) => ({ groupe: g, noms: simple ? [a] : [a, b] })),
+      minutes: Math.round((600 + r.changement + nb * bloc) / 60)
+    };
   },
 
   salleJour(jour, r) {
     const prog = PROGRAMME_SALLE[jour];
-    const tours = this.calculTours(prog.exercices.length, r);
-    const exercices = prog.exercices.map(nom => {
-      const ex = this.trouverExercice(nom);
-      return { nom: ex.nom, groupe: ex.groupe, type: ex.type, conseil: ex.conseil,
-        prescription: ex.type === "gainage" ? `${r.travail} s de maintien` : `${r.travail} s · max de répétitions propres`,
-        echangeable: true, noterReps: ex.type !== "gainage", noterKg: ex.type !== "gainage" && !["Pompes", "Tractions assistées", "Dips sur banc"].includes(ex.nom) };
-    });
-    const totalSec = 600 + tours * prog.exercices.length * (r.travail + r.recup);
+    const plan = this.planSalle(jour, r);
+    const nb = plan.supersets.length;
+    const simple = r.style === "simple";
+    const exercices = plan.supersets.flatMap((s, paire) => s.noms.map(nom => this.exoSalle(nom, paire, r)));
     return {
       lieu: "salle",
       titre: prog.nom,
-      sousTitre: `${NOMS_JOURS[jour]} · ${tours} tours · ${Math.round(totalSec / 60)} min`,
-      dureeMin: Math.round(totalSec / 60),
+      sousTitre: `${NOMS_JOURS[jour]} · ${nb} ${simple ? "exercices" : "supersets"} · ${plan.minutes} min`,
+      dureeMin: plan.minutes,
       params: { jour, objectif: "fullbody", reglages: r },
       blocs: [
         { titre: `Échauffement · 5 min de ${r.echauffement.toLowerCase()}`, type: "cardio", machine: r.echauffement, dureeSec: 300 },
-        { titre: "Circuit", type: "exercices",
-          description: `${tours} tours des ${prog.exercices.length} exercices : ${r.travail} s d'effort, ${r.recup} s de récup. Pendant la récup, note tes répétitions.`,
-          intervalles: { travail: r.travail, repos: r.recup, tours, mode: "circuit" },
+        { titre: simple ? "Séries" : "Supersets", type: "exercices",
+          description: simple
+            ? `3 séries de ${r.travail} s sur chaque exercice, ${r.recup} s de récup entre les séries, puis ${r.changement} s pour changer de machine.`
+            : `Pour chaque muscle : exercice A, puis B juste après, ${r.recup} s de récup. 3 fois. Ensuite, ${r.changement} s pour changer de machine.`,
+          intervalles: { travail: r.travail, enchaine: this.ENCHAINE, repos: r.recup, series: this.SERIES, changement: r.changement, mode: "superset" },
           exercices },
         { titre: `Retour au calme · 5 min de ${r.calme.toLowerCase()}`, type: "cardio", machine: r.calme, dureeSec: 300 }
       ]

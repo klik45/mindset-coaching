@@ -14,7 +14,7 @@ const Stockage = {
       objectifs: { seancesParSemaine: 3 },
       // Tes derniers choix sur chaque écran (pour ne pas tout refaire)
       reglages: {
-        salle: { duree: 45, travail: 45, recup: 30, echauffement: "Vélo", calme: "Tapis incliné" },
+        salle: { style: "superset", duree: 45, travail: 45, recup: 45, changement: 90, son: "verrou", echauffement: "Vélo", calme: "Tapis incliné" },
         maison: { format: "surprise" },
         exterieur: { activite: "course", niveau: "debutant", duree: 30 }
       },
@@ -37,6 +37,7 @@ const Stockage = {
       const defR = this.parDefaut().reglages, luR = lu.reglages || {};
       donnees.reglages = {};
       for (const k of Object.keys(defR)) donnees.reglages[k] = Object.assign(defR[k], luR[k] || {});
+      if (donnees.reglages.salle.recup < 30) donnees.reglages.salle.recup = 30; // choix 15 / 20 s supprimés
       donnees.tractions = Object.assign(this.parDefaut().tractions, lu.tractions || {});
       return donnees;
     } catch (e) {

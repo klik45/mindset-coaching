@@ -106,11 +106,15 @@ function ecranAccueil(donnees) {
 
 /* ---------- Écrans de choix par lieu ---------- */
 
-function resumeCircuit(jour, r) {
-  const n = PROGRAMME_SALLE[jour].exercices.length;
-  const tours = Generateur.calculTours(n, r);
-  const total = 10 + Math.round((tours * n * (r.travail + r.recup)) / 60);
-  return `${n} exercices × ${tours} tours · ${r.travail} s effort / ${r.recup} s récup · ${total} min au total`;
+function resumeSalle(jour, r) {
+  const p = Generateur.planSalle(jour, r);
+  const quoi = r.style === "simple" ? "exercices" : "supersets";
+  return `${p.supersets.length} ${quoi} × 3 séries · ${r.travail} s effort / ${r.recup} s récup · ${p.minutes} min au total`;
+}
+
+function apercuSalle(jour, r) {
+  return Generateur.planSalle(jour, r).supersets.map(s =>
+    `<li><strong>${esc(GROUPES_SALLE[s.groupe].nom)}</strong><br>${s.noms.map(esc).join(" + ")}</li>`).join("");
 }
 
 function ecranSalle(d, jourChoisi) {
@@ -127,18 +131,27 @@ function ecranSalle(d, jourChoisi) {
       <div class="carte jour-salle">
         <span class="badge">${etiquette}</span>
         <p class="titre-prog">${esc(prog.nom)}</p>
-        <p id="resume-circuit" class="resume">${resumeCircuit(jour, r)}</p>
-        <ol class="apercu">${prog.exercices.map(e => `<li>${esc(e)}</li>`).join("")}</ol>
+        <p id="resume-circuit" class="resume">${resumeSalle(jour, r)}</p>
+        <ol class="apercu" id="apercu-salle">${apercuSalle(jour, r)}</ol>
       </div>
       <button class="btn-principal salle" data-action="generer" data-lieu="salle" data-jour="${jour}">Voir ma séance</button>
       <details class="reglages" data-jour="${jour}">
-        <summary>⚙️ Réglages du circuit</summary>
+        <summary>⚙️ Réglages de la séance</summary>
+        <h2>Façon de travailler</h2>
+        ${puces("r-style", { superset: "Supersets (2 exercices)", simple: "Séries simples (1 exercice)" }, r.style)}
         <h2>Durée totale</h2>
         ${puces("r-duree", { 30: "30 min", 45: "45 min", 60: "1 h" }, String(r.duree))}
         <h2>Temps d'effort</h2>
         ${puces("r-travail", { 30: "30 s", 40: "40 s", 45: "45 s", 60: "60 s" }, String(r.travail))}
         <h2>Temps de récup</h2>
-        ${puces("r-recup", { 15: "15 s", 20: "20 s", 30: "30 s", 45: "45 s" }, String(r.recup))}
+        ${puces("r-recup", { 30: "30 s", 45: "45 s", 60: "60 s", 90: "90 s" }, String(r.recup))}
+        <h2>Temps pour changer de machine</h2>
+        ${puces("r-changement", { 60: "1 min", 90: "1 min 30", 120: "2 min", 180: "3 min" }, String(r.changement))}
+        <h2>Son de la cloche</h2>
+        ${puces("r-son", { verrou: "🔒 Écran verrouillé", musique: "🎧 Avec ma musique" }, r.son)}
+        <p class="aide">🔒 La cloche doit sonner même téléphone verrouillé, mais elle coupe Spotify ou Apple Music.<br>
+        🎧 Ta musique continue, mais il faut laisser l'app ouverte à l'écran et enlever le mode silencieux.</p>
+        <button type="button" class="btn-secondaire" data-action="test-son">🔔 Écouter les sons</button>
         <h2>Échauffement (5 min)</h2>
         ${puces("r-echauffement", { "Vélo": "🚴 Vélo", "Tapis de course": "🏃 Tapis", "Rameur": "🚣 Rameur" }, r.echauffement)}
         <h2>Retour au calme (5 min)</h2>
@@ -152,16 +165,19 @@ function ecranSalle(d, jourChoisi) {
 function majReglagesSalle() {
   const d = Stockage.lire();
   d.reglages.salle = {
+    style: lirePuces("r-style"), son: lirePuces("r-son"), changement: Number(lirePuces("r-changement")),
     duree: Number(lirePuces("r-duree")), travail: Number(lirePuces("r-travail")), recup: Number(lirePuces("r-recup")),
     echauffement: lirePuces("r-echauffement"), calme: lirePuces("r-calme")
   };
   Stockage.ecrire(d);
   const jour = document.querySelector(".reglages").dataset.jour;
-  document.getElementById("resume-circuit").textContent = resumeCircuit(jour, d.reglages.salle);
+  document.getElementById("resume-circuit").textContent = resumeSalle(jour, d.reglages.salle);
+  document.getElementById("apercu-salle").innerHTML = apercuSalle(jour, d.reglages.salle);
 }
 
 function ecranMaison(d) {
-  const r = d.reglages.maison;
+  const r = { ...d.reglages.maison };
+  if (r.format !== "surprise" && !Generateur.FORMATS_MAISON[r.format]) r.format = "superset";
   const formats = { surprise: "🎲 Surprise" };
   Object.entries(Generateur.FORMATS_MAISON).forEach(([k, f]) => (formats[k] = f.nom));
   const descr = Object.values(Generateur.FORMATS_MAISON)
@@ -262,7 +278,9 @@ function ecranSeance(d) {
         ? `<span class="presc">${e.series} × ${esc(e.reps)}</span><span class="repos">⏱ ${e.repos} s de repos</span>`
         : `<span class="presc">${esc(e.prescription)}</span>`;
       const ill = illustration(e.nom);
-      return `
+      // Titre au début de chaque superset (ou de chaque muscle)
+      const debutPaire = e.paire !== undefined && (i === 0 || b.exercices[i - 1].paire !== e.paire);
+      return `${debutPaire ? `<h4 class="titre-superset">${e.paire + 1}. ${esc(e.membreNom)} <span>3 séries</span></h4>` : ""}
         <div class="exo">
           <div class="exo-tete">
             ${ill ? `<img class="vignette" src="${ill.photos[0]}" alt="">` : `<span class="num">${i + 1}</span>`}
@@ -486,7 +504,12 @@ document.getElementById("ecran").addEventListener("click", ev => {
   else if (action === "max-enregistrer") enregistrerMax();
   else if (action === "regenerer") regenerer();
   else if (action === "echanger") echanger(Number(btn.dataset.index));
-  else if (action === "commencer") { Lecteur.seance = null; location.hash = "#/go"; }
+  else if (action === "commencer") {
+    // Démarré directement pendant l'appui : l'iPhone n'autorise le son qu'à ce moment-là
+    Lecteur.demarrer(Stockage.lire().seanceEnCours);
+    location.hash = "#/go";
+  }
+  else if (action === "test-son") Lecteur.testerSon();
   else if (action === "fait") seanceFaite();
   else if (action === "lec-pause") Lecteur.basculerPause();
   else if (action === "lec-passer") Lecteur.passer();
@@ -503,6 +526,7 @@ document.getElementById("ecran").addEventListener("click", ev => {
 document.getElementById("ecran").addEventListener("input", ev => {
   if (ev.target.id === "lec-reps") Lecteur.saisir("reps", ev.target.value);
   if (ev.target.id === "lec-kg") Lecteur.saisir("kg", ev.target.value);
+  if (ev.target.dataset.note) Lecteur.noter(Number(ev.target.dataset.i), ev.target.dataset.note, ev.target.value);
 });
 
 document.getElementById("btn-retour").addEventListener("click", () => {
