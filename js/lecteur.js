@@ -101,6 +101,7 @@ const Lecteur = {
     this.sonMaitre = false;
     if (this.piste && !laisserFinirSon) this.piste.pause();
     document.body.classList.remove("mode-lecteur");
+    this.sortirPoche();
     if (this.verrou) { this.verrou.release().catch(() => {}); this.verrou = null; }
   },
 
@@ -139,6 +140,7 @@ const Lecteur = {
       if (n !== this.imageAlternee) { this.imageAlternee = n; img.src = img.dataset.photos.split("|")[n]; }
     }
     this.majTemps();
+    this.sonnerCloches(pos);
   },
 
   reste() {
@@ -151,6 +153,12 @@ const Lecteur = {
     const fait = this.debuts[this.index] + this.phases[this.index].duree - reste;
     const el = document.getElementById("lec-temps");
     if (el) el.textContent = this.mmss(reste);
+    const poche = document.getElementById("poche-temps");
+    if (poche) {
+      poche.textContent = this.mmss(reste);
+      const p = this.phases[this.index];
+      document.getElementById("poche-phase").textContent = this.nomPhase(p) + (p.exo ? ` · ${p.exo.nom}` : "");
+    }
     const barre = document.getElementById("lec-barre");
     if (barre) barre.style.width = `${Math.min(100, (fait / this.total) * 100)}%`;
     const restant = document.getElementById("lec-restant");
@@ -162,6 +170,7 @@ const Lecteur = {
     this.index++;
     const pos = this.debuts[this.index];
     this.posPause = pos;
+    this.sonJusqua = pos;
     this.origine = Date.now() - pos * 1000;
     if (this.piste) this.piste.currentTime = pos;
     this.confirmeQuitter = false;
@@ -179,7 +188,9 @@ const Lecteur = {
   reprendre() {
     if (!this.enPause) return;
     this.enPause = false;
+    this.sonJusqua = this.posPause;
     this.origine = Date.now() - this.posPause * 1000;
+    if (this.ctx && this.ctx.state !== "running") this.ctx.resume().catch(() => {});
     if (this.piste) { this.piste.currentTime = this.posPause; this.jouerPiste(); }
     this.rendre();
   },
@@ -195,7 +206,7 @@ const Lecteur = {
   blocPhoto(nom, petite = false) {
     const ill = illustration(nom);
     if (!ill) return "";
-    return `<div class="lec-photo ${petite ? "petite" : ""}"><img src="${ill.photos[0]}" ${petite ? "" : `data-photos="${ill.photos.join("|")}"`} alt="${esc(nom)}"></div>`;
+    return `<div class="lec-photo ${petite ? "petite" : ""}" ${petite ? "" : `data-exo3d="${esc(nom)}"`}><img src="${ill.photos[0]}" ${petite ? "" : `data-photos="${ill.photos.join("|")}"`} alt="${esc(nom)}"></div>`;
   },
 
   blocEtapes(nom) {
@@ -211,10 +222,38 @@ const Lecteur = {
     return p.titre;
   },
 
+  nomPhase(p) {
+    if (p.type === "recup") return p.active ? "RÉCUP ACTIVE" : p.enchaine ? "ENCHAÎNE" : "RÉCUP";
+    return { echauffement: "ÉCHAUFFEMENT", travail: "EFFORT", changement: "CHANGE DE MACHINE", calme: "RETOUR AU CALME" }[p.type];
+  },
+
+  /* Écran noir pour ranger le téléphone sans le verrouiller :
+     les appuis accidentels sont bloqués, on sort en restant appuyé 1 seconde. */
+  modePoche() {
+    if (document.getElementById("poche")) return;
+    this.garderEcranAllume();
+    const d = document.createElement("div");
+    d.id = "poche";
+    d.innerHTML = `<small id="poche-phase"></small><strong id="poche-temps"></strong><small>Reste appuyé 1 seconde pour revenir</small>`;
+    let minuteur;
+    const lacher = () => { clearTimeout(minuteur); d.classList.remove("appui"); };
+    d.addEventListener("pointerdown", ev => { ev.preventDefault(); d.classList.add("appui"); minuteur = setTimeout(() => this.sortirPoche(), 1000); });
+    ["pointerup", "pointercancel", "pointerleave"].forEach(n => d.addEventListener(n, lacher));
+    d.addEventListener("contextmenu", ev => ev.preventDefault());
+    document.body.appendChild(d);
+    document.body.classList.add("mode-poche");
+    this.majTemps();
+  },
+
+  sortirPoche() {
+    const d = document.getElementById("poche");
+    if (d) d.remove();
+    document.body.classList.remove("mode-poche");
+  },
+
   rendre() {
     const p = this.phases[this.index];
     const reste = this.reste();
-    const noms = { echauffement: "ÉCHAUFFEMENT", travail: "EFFORT", recup: p.active ? "RÉCUP ACTIVE" : p.enchaine ? "ENCHAÎNE" : "RÉCUP", changement: "CHANGE DE MACHINE", calme: "RETOUR AU CALME" };
     let centre = "";
 
     if (p.type === "travail" && p.exo) {
@@ -257,14 +296,17 @@ const Lecteur = {
           <div class="lec-progression"><div id="lec-barre"></div></div>
           <span id="lec-restant"></span>
         </div>
-        <div class="lec-phase">${noms[p.type]}</div>
+        <div class="lec-phase">${this.nomPhase(p)}</div>
         <div id="lec-temps" class="lec-temps">${this.mmss(reste)}</div>
         <div class="lec-centre">${centre}</div>
         <div class="lec-bas">
           <button class="lec-btn" data-action="lec-pause">${this.enPause ? "▶️ Reprendre" : "⏸ Pause"}</button>
+          <button class="lec-btn" data-action="lec-poche">🌙 Poche</button>
           <button class="lec-btn" data-action="lec-passer">⏭ Passer</button>
         </div>
       </div>`;
+    const zone = document.querySelector("[data-exo3d]");
+    if (zone) Scene3D.montrer(zone, zone.dataset.exo3d);
     this.imageAlternee = 0;
     this.majTemps();
     window.scrollTo(0, 0);
@@ -414,14 +456,59 @@ const Lecteur = {
   },
 
   /* ---------- 7. Son, vibration, écran allumé ---------- */
-  modeSon() { return Stockage.lire().reglages.salle.son; },
+  modeSon() { return Stockage.lire().reglages.salle.cloche; },
 
   reglerSessionAudio() {
     // iPhone récent : "playback" = sonne écran verrouillé ; "ambient" = se mélange à ta musique
     try { if (navigator.audioSession) navigator.audioSession.type = this.modeSon() === "musique" ? "ambient" : "playback"; } catch (e) { /* pas grave */ }
   },
 
+  /* --- Mode « avec ma musique » : chaque cloche est jouée au bon moment,
+         par-dessus Spotify. Il faut que l'app reste ouverte à l'écran. --- */
+  ctx: null, tampons: null, evts: [], sonJusqua: 0,
+
+  ouvrirCtx() {
+    this.reglerSessionAudio(); // toujours AVANT d'ouvrir le son, sinon Spotify se coupe
+    if (!this.ctx || this.ctx.state === "closed") {
+      this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      this.tampons = {};
+      for (const [nom, oct] of Object.entries(Sons.sons())) {
+        const b = this.ctx.createBuffer(1, oct.length, Sons.HZ), v = b.getChannelData(0);
+        for (let i = 0; i < oct.length; i++) v[i] = (oct[i] - 128) / 128;
+        this.tampons[nom] = b;
+      }
+    }
+    if (this.ctx.state !== "running") this.ctx.resume().catch(() => {});
+  },
+
+  jouerCloche(nom, dans = 0) {
+    if (!this.ctx || this.ctx.state !== "running") return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.tampons[nom];
+    src.connect(this.ctx.destination);
+    src.start(this.ctx.currentTime + Math.max(0, dans));
+  },
+
+  // Prépare les sons qui tombent dans la prochaine demi-seconde
+  sonnerCloches(pos) {
+    if (this.sonMaitre || !this.ctx) return;
+    if (pos - this.sonJusqua > 1.5) this.sonJusqua = pos; // retour après une absence : on ne rattrape pas
+    const fin = pos + 0.5;
+    this.evts.forEach(([t, nom]) => { if (t >= this.sonJusqua && t < fin) this.jouerCloche(nom, t - pos); });
+    this.sonJusqua = Math.max(this.sonJusqua, fin);
+  },
+
   lancerPiste() {
+    this.evts = Sons.evenements(this.phases);
+    this.sonJusqua = 0;
+    this.sonMaitre = false;
+    if (this.modeSon() === "musique") {
+      // On ferme la bande-son de l'autre mode, qui couperait la musique
+      if (this.piste) { this.piste.pause(); this.piste.removeAttribute("src"); this.piste.load(); this.piste = null; }
+      try { this.ouvrirCtx(); } catch (e) { console.warn("Son impossible", e); }
+      return;
+    }
+    if (this.ctx) { this.ctx.close().catch(() => {}); this.ctx = null; }
     try {
       if (!this.piste) {
         this.piste = new Audio();
@@ -442,7 +529,7 @@ const Lecteur = {
 
   jouerPiste() {
     const promesse = this.piste.play();
-    this.sonMaitre = this.modeSon() !== "musique";
+    this.sonMaitre = true;
     if (promesse) promesse.catch(err => {
       if (err.name === "AbortError" || !this.actif()) return;
       // Son refusé (page rechargée par ex.) : on attend un appui sur « Reprendre »
@@ -468,6 +555,13 @@ const Lecteur = {
 
   // Petit exemple : 3 bips, début de série, puis fin de série
   testerSon() {
+    if (this.modeSon() === "musique") {
+      this.ouvrirCtx();
+      const jouer = () => [[0.3, "bip"], [1.3, "bip"], [2.3, "bip"], [3.3, "debut"], [6.3, "fin"]].forEach(([t, n]) => this.jouerCloche(n, t));
+      if (this.ctx.state === "running") jouer(); else this.ctx.resume().then(jouer).catch(() => {});
+      message("3 bips → 1 cloche : début · 3 cloches : fin");
+      return;
+    }
     this.reglerSessionAudio();
     const a = this.essai = new Audio(URL.createObjectURL(Sons.piste([
       { type: "recup", duree: 4 }, { type: "travail", duree: 6 }])));
@@ -490,9 +584,20 @@ const Lecteur = {
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible" || !Lecteur.actif()) return;
   Lecteur.garderEcranAllume();
-  // Mode « avec ma musique » : on recale les cloches sur l'heure réelle
-  if (Lecteur.piste && !Lecteur.enPause && !Lecteur.sonMaitre) {
-    Lecteur.piste.currentTime = Math.min(Lecteur.position(), Lecteur.total);
-    Lecteur.jouerPiste();
+  // Mode « avec ma musique » : l'iPhone coupe le son quand on quitte l'app, on le rallume
+  if (!Lecteur.sonMaitre && Lecteur.ctx) {
+    Lecteur.ctx.resume().catch(() => {});
+    setTimeout(() => {
+      if (Lecteur.actif() && Lecteur.ctx && Lecteur.ctx.state !== "running") message("Touche l'écran pour réactiver la cloche 🔔");
+    }, 700);
   }
 });
+
+// Un appui n'importe où rallume la cloche si l'iPhone l'a coupée
+document.addEventListener("click", () => {
+  if (!Lecteur.actif() || Lecteur.sonMaitre || !Lecteur.ctx || Lecteur.ctx.state === "running") return;
+  const ancien = Lecteur.ctx;
+  Lecteur.ctx = null;
+  ancien.close().catch(() => {});
+  Lecteur.ouvrirCtx();
+}, true);

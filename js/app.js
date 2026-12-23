@@ -11,10 +11,6 @@ const LIEUX = {
   tractions: { nom: "Tractions", emoji: "🧗", couleur: "tractions", resume: "Barre à la maison, étape par étape" }
 };
 
-// Exercices qui ont déjà leur animation 3D (prototype)
-const COACH_3D = ["Développé couché barre", "Presse à cuisses", "Tirage vertical poulie haute",
-  "Soulevé de terre roumain", "Élévations latérales haltères", "Extension triceps poulie haute", "Planche"];
-
 /* ---------- Petits outils ---------- */
 
 function debutSemaine(date = new Date()) {
@@ -93,6 +89,8 @@ function ecranAccueil(donnees) {
       ${enCours}
       <div class="lieux">${cartes}</div>
 
+      <a class="lien-3d" href="coach.html">🧍 Tous les exercices en 3D</a>
+
       <h2>Cette semaine</h2>
       <div class="semaine">
         <div class="ligne">
@@ -148,9 +146,9 @@ function ecranSalle(d, jourChoisi) {
         <h2>Temps pour changer de machine</h2>
         ${puces("r-changement", { 60: "1 min", 90: "1 min 30", 120: "2 min", 180: "3 min" }, String(r.changement))}
         <h2>Son de la cloche</h2>
-        ${puces("r-son", { verrou: "🔒 Écran verrouillé", musique: "🎧 Avec ma musique" }, r.son)}
-        <p class="aide">🔒 La cloche doit sonner même téléphone verrouillé, mais elle coupe Spotify ou Apple Music.<br>
-        🎧 Ta musique continue, mais il faut laisser l'app ouverte à l'écran et enlever le mode silencieux.</p>
+        ${puces("r-cloche", { musique: "🎧 Avec ma musique", verrou: "🔒 Écran verrouillé" }, r.cloche)}
+        <p class="aide">🎧 Spotify continue et la cloche sonne par-dessus. Ne verrouille pas le téléphone : pendant la séance, appuie sur « 🌙 Poche » et range-le. Enlève aussi le mode silencieux.<br>
+        🔒 La cloche doit sonner téléphone verrouillé, mais Spotify se coupe.</p>
         <button type="button" class="btn-secondaire" data-action="test-son">🔔 Écouter les sons</button>
         <h2>Échauffement (5 min)</h2>
         ${puces("r-echauffement", { "Vélo": "🚴 Vélo", "Tapis de course": "🏃 Tapis", "Rameur": "🚣 Rameur" }, r.echauffement)}
@@ -165,7 +163,7 @@ function ecranSalle(d, jourChoisi) {
 function majReglagesSalle() {
   const d = Stockage.lire();
   d.reglages.salle = {
-    style: lirePuces("r-style"), son: lirePuces("r-son"), changement: Number(lirePuces("r-changement")),
+    style: lirePuces("r-style"), cloche: lirePuces("r-cloche"), changement: Number(lirePuces("r-changement")),
     duree: Number(lirePuces("r-duree")), travail: Number(lirePuces("r-travail")), recup: Number(lirePuces("r-recup")),
     echauffement: lirePuces("r-echauffement"), calme: lirePuces("r-calme")
   };
@@ -289,11 +287,11 @@ function ecranSeance(d) {
           </div>
           <div class="exo-detail">${detail}</div>
           ${e.conseil ? `<p class="conseil">💡 ${esc(e.conseil)}</p>` : ""}
-          ${ill ? `<details class="comment"><summary>Comment faire ?</summary>
+          ${ill ? `<details class="comment" data-exo="${esc(e.nom)}"><summary>🧍 Voir le mouvement en 3D</summary>
+            <div class="zone-3d"></div>
             <div class="deux-photos"><figure><img src="${ill.photos[0]}" alt=""><figcaption>Départ</figcaption></figure>
             <figure><img src="${ill.photos[1]}" alt=""><figcaption>Arrivée</figcaption></figure></div>
-            <ol class="etapes">${ill.etapes.map(x => `<li>${esc(x)}</li>`).join("")}</ol>
-            ${COACH_3D.includes(e.nom) ? `<a class="lien-3d" href="coach.html#${encodeURIComponent(e.nom)}">🧍 Voir le coach 3D</a>` : ""}</details>` : ""}
+            <ol class="etapes">${ill.etapes.map(x => `<li>${esc(x)}</li>`).join("")}</ol></details>` : ""}
         </div>`;
     }).join("");
     return `<div class="bloc"><h3>${esc(b.titre)}</h3>${b.description ? `<p class="descr">${esc(b.description)}</p>` : ""}${exos}</div>`;
@@ -509,6 +507,7 @@ document.getElementById("ecran").addEventListener("click", ev => {
     Lecteur.demarrer(Stockage.lire().seanceEnCours);
     location.hash = "#/go";
   }
+  else if (action === "lec-poche") Lecteur.modePoche();
   else if (action === "test-son") Lecteur.testerSon();
   else if (action === "fait") seanceFaite();
   else if (action === "lec-pause") Lecteur.basculerPause();
@@ -521,6 +520,14 @@ document.getElementById("ecran").addEventListener("click", ev => {
   }
   else if (action === "lec-enregistrer") { Lecteur.enregistrer(); location.hash = "#/historique"; message("Séance enregistrée 💪"); }
 });
+
+// Ouvrir « Voir le mouvement en 3D » : on y place le coach et on referme les autres
+document.getElementById("ecran").addEventListener("toggle", ev => {
+  const det = ev.target;
+  if (!det.matches || !det.matches("details.comment") || !det.open) return;
+  document.querySelectorAll("details.comment[open]").forEach(x => { if (x !== det) x.open = false; });
+  Scene3D.montrer(det.querySelector(".zone-3d"), det.dataset.exo);
+}, true);
 
 // Saisie au clavier des répétitions / de la charge dans le lecteur
 document.getElementById("ecran").addEventListener("input", ev => {

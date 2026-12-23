@@ -40,20 +40,19 @@
 
   <script src="js/illustrations.js"></script>
   <script type="module">
-    import { Coach3D, musclesDe } from "./js/coach3d.js";
+    import { Coach3D, musclesDe, EXOS_3D } from "./js/coach3d.js";
 
     const NOMS = {
       pectoraux: "Pectoraux", dorsaux: "Dorsaux", epaules: "Épaules", biceps: "Biceps", triceps: "Triceps",
       avantbras: "Avant-bras", abdos: "Abdos", obliques: "Obliques", lombaires: "Lombaires", trapezes: "Trapèzes",
       fessiers: "Fessiers", quadriceps: "Quadriceps", ischios: "Ischios", mollets: "Mollets"
     };
-    const EXOS = ["Développé couché barre", "Presse à cuisses", "Tirage vertical poulie haute",
-      "Soulevé de terre roumain", "Élévations latérales haltères", "Extension triceps poulie haute", "Planche"];
+    const EXOS = [...EXOS_3D].sort((a, b) => a.localeCompare(b, "fr"));
 
     const coach = new Coach3D(document.getElementById("scene"));
     window.coach = coach;
     const choix = document.getElementById("choix");
-    choix.innerHTML = EXOS.map(e => `<option>${e}</option>`).join("");
+    choix.innerHTML = EXOS.map(e => `<option>${e.replace("&", "&amp;")}</option>`).join("");
 
     function texteMuscles(m) {
       const p = m.principaux.map(x => NOMS[x].toLowerCase());

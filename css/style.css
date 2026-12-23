@@ -258,7 +258,7 @@ body.mode-lecteur { padding-bottom: 0; }
 .lec-rappel { text-align: center; color: var(--texte-doux); font-size: .85rem; }
 .lec-ensuite { display: flex; align-items: center; gap: 12px; background: var(--carte); border-radius: 14px; padding: 10px 12px; margin-top: 16px; }
 .lec-ensuite small { display: block; color: var(--texte-doux); font-size: .75rem; }
-.lec-bas { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
+.lec-bas { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-top: 16px; }
 .lec-btn { background: var(--carte-2); color: var(--texte); border: 0; border-radius: 14px; padding: 15px; font-size: 1rem; font-weight: 700; cursor: pointer; font-family: inherit; }
 .fin-seance { padding-top: 30px; text-align: center; }
 .recap { width: 100%; border-collapse: collapse; margin: 18px 0 4px; text-align: left; font-size: .9rem; }
@@ -289,3 +289,23 @@ body.mode-lecteur { padding-bottom: 0; }
 .note label { color: var(--texte-doux); font-size: .8rem; white-space: nowrap; }
 .note input { width: 52px; padding: 9px 4px; border-radius: 10px; border: 1px solid #2f3440; background: var(--carte-2);
   color: var(--texte); font: inherit; font-size: 16px; font-weight: 700; text-align: center; }
+
+/* ---------- Coach 3D dans l'app ---------- */
+.boite-3d { position: relative; border-radius: 16px; overflow: hidden;
+  background: radial-gradient(ellipse at 50% 30%, #1d4fd8 0%, #0b2a8f 45%, #071a5c 100%); }
+.toile-3d { height: 270px; }
+.toile-3d canvas { display: block; }
+.muscles-3d { position: absolute; left: 0; right: 0; bottom: 8px; display: flex; flex-wrap: wrap; gap: 5px; justify-content: center; }
+.muscles-3d span { background: rgba(0,0,0,.45); color: #fff; padding: 4px 9px; border-radius: 99px; font-size: .72rem; }
+.muscles-3d i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
+.lec-photo.en-3d { background: none; }
+.lec-photo.en-3d > img { display: none; }
+.zone-3d { margin-top: 10px; }
+.lec-btn { padding-left: 6px; padding-right: 6px; font-size: .92rem; white-space: nowrap; }
+
+/* ---------- Mode poche (écran noir) ---------- */
+#poche { position: fixed; inset: 0; z-index: 100; background: #000; color: #6b7078; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 12px; text-align: center; touch-action: none;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#poche strong { font-size: 3.4rem; font-variant-numeric: tabular-nums; }
+#poche.appui { color: #fff; }

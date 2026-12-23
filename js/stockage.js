@@ -14,7 +14,7 @@ const Stockage = {
       objectifs: { seancesParSemaine: 3 },
       // Tes derniers choix sur chaque écran (pour ne pas tout refaire)
       reglages: {
-        salle: { style: "superset", duree: 45, travail: 45, recup: 45, changement: 90, son: "verrou", echauffement: "Vélo", calme: "Tapis incliné" },
+        salle: { style: "superset", duree: 45, travail: 45, recup: 45, changement: 90, cloche: "musique", echauffement: "Vélo", calme: "Tapis incliné" },
         maison: { format: "surprise" },
         exterieur: { activite: "course", niveau: "debutant", duree: 30 }
       },

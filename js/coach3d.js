@@ -299,6 +299,256 @@ const ANIMATIONS = {
     decor() { return () => {}; }
   }
 };
+/* ===========================================================
+   4 bis. LA SUITE DES EXERCICES
+   Mêmes principes. En plus :
+   mainsD / coudesD / piedsD / genouxD : côté droit quand il ne fait
+   pas la même chose que le gauche ; arc : mouvement en arc de cercle ;
+   libre : le pied suit la jambe ; chevilles : pointe des pieds.
+   =========================================================== */
+const DEBOUT = { pos: [0, 0.97, 0], pieds: PIEDS_DEBOUT, genoux: [0, 0, 1] };
+const ASSIS = { pos: [0, 0.6, 0], rot: [-5, 0, 0], pieds: [0.16, 0.09, 0.42], genoux: [0, 1, 0.4] };
+
+const D = { // petits décors réutilisables
+  halteres(s, man) { haltere(man.j.mainG); haltere(man.j.mainD); return () => {}; },
+  siege(s, dossier = true) {
+    boite(0.42, 0.07, 0.42, MAT_SIEGE, 0, 0.46, 0.02, s);
+    boite(0.1, 0.43, 0.1, MAT_METAL, 0, 0.215, 0, s);
+    if (dossier) boite(0.38, 0.72, 0.06, MAT_SIEGE, 0, 0.88, -0.2, s).rotation.x = -5 * DEG;
+  },
+  banc(s, z = -0.28, long = 1.25, h = 0.47, x = 0) {
+    boite(0.3, 0.06, long, MAT_SIEGE, x, h, z, s);
+    for (const k of [-1, 1]) boite(0.06, h - 0.03, 0.06, MAT_METAL, x, (h - 0.03) / 2, z + k * (long / 2 - 0.12), s);
+  },
+  barreNue(s, l) { const b = barre(s, l); b.children.slice(1).forEach(c => (c.visible = false)); return b; },
+  poulie(s, man, haut, z, x = 0) {
+    boite(0.12, 2.3, 0.12, MAT_METAL, x, 1.15, z, s);
+    const poignee = D.barreNue(s, 0.4), c = cable(s);
+    const de = new THREE.Vector3(x - Math.sign(x) * 0.08, haut, x ? z : z - 0.08);
+    return () => { placerEntreMains(poignee, man); majCable(c, de, poignee.position); };
+  },
+  poignees(s, man) { // poignées de machine reliées à un bâti
+    const L = ["mainG", "mainD"].map(m => { const g = cylindre(0.017, 0.16, MAT_METAL_CLAIR, s); return [g, m]; });
+    return () => L.forEach(([g, m]) => { man.j[m].getWorldPosition(g.position); g.quaternion.identity(); g.rotation.z = Math.PI / 2; });
+  },
+  kettlebell(s) {
+    const g = new THREE.Group();
+    const b = new THREE.Mesh(new THREE.SphereGeometry(0.095, 24, 18), MAT_DISQUE); b.position.y = -0.13; b.castShadow = true; g.add(b);
+    const a = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.014, 10, 24), MAT_METAL_CLAIR); a.position.y = -0.03; g.add(a);
+    s.add(g); return g;
+  },
+  kbDeux(s, man) { const k = D.kettlebell(s); return () => placerEntreMains(k, man); },
+  kbBalance(s, man) { // la kettlebell suit la direction des bras
+    const k = D.kettlebell(s);
+    return () => { placerEntreMains(k, man); man.j.mainG.getWorldQuaternion(k.quaternion); };
+  },
+  kbGauche(s, man) { const k = D.kettlebell(s); return () => { man.j.mainG.getWorldPosition(k.position); k.position.y -= 0.04; }; },
+  haltereVertical(s, man) { const h = haltere(s); h.rotation.z = Math.PI / 2; h.scale.setScalar(1.4); return () => { placerEntreMains(h, man); }; }
+};
+
+const SQUAT_BAS = { pos: [0, 0.48, -0.2], rot: [22, 0, 0], pieds: [0.17, 0.09, 0.03], genoux: [0.4, 0, 1] };
+const GOBLET = {
+  principaux: ["quadriceps", "fessiers"], secondaires: ["ischios", "abdos"], vue: [0.9, 0.25, 0.8],
+  a: { ...DEBOUT, pieds: [0.17, 0.09, 0.03], genoux: [0.4, 0, 1], mains: [0.06, 1.28, 0.2], coudes: [0.5, -1, 0] },
+  b: { ...SQUAT_BAS, mains: [0.06, 0.78, 0.2], coudes: [0.5, -1, 0] }
+};
+const FENTE = (mainsHaut, mainsBas, coudes) => ({
+  principaux: ["quadriceps", "fessiers"], secondaires: ["ischios", "mollets"], vue: [1, 0.25, 0.45],
+  a: { pos: [0, 0.84, 0], pieds: [0.1, 0.09, 0.45], genoux: [0, 0.2, 1], piedsD: [-0.1, 0.15, -0.45], genouxD: [0, -0.4, 1], mains: mainsHaut, coudes },
+  b: { pos: [0, 0.56, 0], pieds: [0.1, 0.09, 0.45], genoux: [0, 0.2, 1], piedsD: [-0.1, 0.15, -0.45], genouxD: [0, -0.4, 1], mains: mainsBas, coudes }
+});
+const POMPE_HAUT = { pos: [0, 0.43, -0.03], rot: [68, 0, 0], tete: [-25, 0, 0], mains: [0.25, 0.05, 0.42], coudes: [1, 0.3, -0.8], pieds: [0.1, 0.1, -0.86], genoux: [0, -1, 0] };
+
+Object.assign(ANIMATIONS, {
+  /* ----- Pectoraux ----- */
+  "Développé incliné haltères": { principaux: ["pectoraux"], secondaires: ["epaules", "triceps"], vue: [1, 0.4, 0.8],
+    a: { pos: [0, 0.55, 0.12], rot: [-55, 0, 0], mains: [0.34, 0.95, -0.14], coudes: [1, -0.8, 0], pieds: [0.24, 0.09, 0.55], genoux: [0.2, 1, 0.3] },
+    b: { pos: [0, 0.55, 0.12], rot: [-55, 0, 0], mains: [0.2, 1.33, -0.14], coudes: [1, -0.3, 0], pieds: [0.24, 0.09, 0.55], genoux: [0.2, 1, 0.3] },
+    decor(s, man) {
+      boite(0.32, 0.07, 0.36, MAT_SIEGE, 0, 0.42, 0.14, s); boite(0.08, 0.4, 0.5, MAT_METAL, 0, 0.2, -0.05, s);
+      boite(0.32, 0.8, 0.06, MAT_SIEGE, 0, 0.67, -0.3, s).rotation.x = -55 * DEG;
+      return D.halteres(s, man);
+    } },
+  "Chest press machine": { principaux: ["pectoraux"], secondaires: ["triceps", "epaules"], vue: [1, 0.3, 0.8],
+    a: { ...ASSIS, mains: [0.3, 1.0, 0.16], coudes: [1, -0.3, -0.6] }, b: { ...ASSIS, mains: [0.2, 1.03, 0.48], coudes: [1, -0.3, -0.3] },
+    decor(s, man) { D.siege(s); return D.poignees(s, man); } },
+  "Pompes": { principaux: ["pectoraux"], secondaires: ["triceps", "epaules", "abdos"], vue: [1, 0.3, 0.55],
+    a: POMPE_HAUT, b: { ...POMPE_HAUT, pos: [0, 0.2, 0.02], rot: [83, 0, 0] }, decor() { return () => {}; } },
+  "Écarté à la poulie vis-à-vis": { principaux: ["pectoraux"], secondaires: ["epaules"], vue: [0.35, 0.25, 1], arc: true,
+    a: { ...DEBOUT, pos: [0, 0.96, 0], rot: [12, 0, 0], mains: [0.7, 1.38, 0.2], coudes: [0, -0.3, -1] },
+    b: { ...DEBOUT, pos: [0, 0.96, 0], rot: [12, 0, 0], mains: [0.05, 1.1, 0.5], coudes: [1, 0.2, 0] },
+    decor(s, man) {
+      const c = [1, -1].map(k => { boite(0.1, 2.1, 0.1, MAT_METAL, k * 1.05, 1.05, -0.1, s); return cable(s); });
+      return () => ["mainG", "mainD"].forEach((m, i) => { man.j[m].getWorldPosition(_v); majCable(c[i], new THREE.Vector3(i ? -1 : 1, 1.95, -0.1), _v); });
+    } },
+  "Pec deck (butterfly)": { principaux: ["pectoraux"], secondaires: ["epaules"], vue: [0.6, 0.35, 1], arc: true,
+    a: { ...ASSIS, mains: [0.66, 1.05, 0.18], coudes: [0, -0.5, -1] }, b: { ...ASSIS, mains: [0.06, 1.05, 0.46], coudes: [1, -0.3, 0] },
+    decor(s, man) { D.siege(s); return D.poignees(s, man); } },
+
+  /* ----- Dos ----- */
+  "Rowing barre buste penché": { principaux: ["dorsaux"], secondaires: ["biceps", "trapezes", "lombaires"], vue: [1, 0.25, 0.5],
+    a: { pos: [0, 0.89, -0.18], rot: [52, 0, 0], tete: [-20, 0, 0], mains: [0.25, 0.66, 0.2], coudes: [0.4, 0.2, -1], pieds: PIEDS_DEBOUT, genoux: [0, 0, 1] },
+    b: { pos: [0, 0.89, -0.18], rot: [52, 0, 0], tete: [-20, 0, 0], mains: [0.25, 0.93, 0.05], coudes: [0.4, 0.6, -1], pieds: PIEDS_DEBOUT, genoux: [0, 0, 1] },
+    decor(s, man) { const b = barre(s); return () => placerEntreMains(b, man); } },
+  "Rowing haltère un bras": { principaux: ["dorsaux"], secondaires: ["biceps", "trapezes"], vue: [1, 0.45, 0.55],
+    a: { pos: [0, 0.86, -0.2], rot: [80, 0, 0], tete: [-20, 0, 0], mains: [0.22, 0.42, 0.26], coudes: [0.2, 0.5, -1], mainsD: [-0.2, 0.55, 0.32], coudesD: [-0.3, 0, -1],
+      pieds: [0.17, 0.09, -0.2], genoux: [0, 0, 1], piedsD: [-0.13, 0.56, -0.62], genouxD: [0, -1, 0.7] },
+    b: { pos: [0, 0.86, -0.2], rot: [80, 0, 0], tete: [-20, 0, 0], mains: [0.24, 0.78, 0.02], coudes: [0.2, 1, -0.7], mainsD: [-0.2, 0.55, 0.32], coudesD: [-0.3, 0, -1],
+      pieds: [0.17, 0.09, -0.2], genoux: [0, 0, 1], piedsD: [-0.13, 0.56, -0.62], genouxD: [0, -1, 0.7] },
+    decor(s, man) { D.banc(s, -0.1, 1.2, 0.44, -0.17); haltere(man.j.mainG); return () => {}; } },
+  "Tirage horizontal poulie": { principaux: ["dorsaux"], secondaires: ["biceps", "trapezes"], vue: [1, 0.35, 0.3],
+    a: { pos: [0, 0.55, 0], rot: [10, 0, 0], mains: [0.07, 0.86, 0.56], coudes: [0.4, -0.4, -1], pieds: [0.12, 0.4, 0.72], genoux: [0, 1, 0] },
+    b: { pos: [0, 0.55, 0], rot: [-6, 0, 0], mains: [0.07, 0.76, 0.2], coudes: [0.4, -0.2, -1], pieds: [0.12, 0.4, 0.72], genoux: [0, 1, 0] }, libre: true,
+    decor(s, man) { boite(0.34, 0.07, 0.6, MAT_SIEGE, 0, 0.41, -0.02, s); boite(0.1, 0.38, 0.1, MAT_METAL, 0, 0.19, 0, s); boite(0.5, 0.34, 0.04, MAT_METAL, 0, 0.38, 0.86, s); return D.poulie(s, man, 0.8, 1.25); } },
+  "Tractions assistées": { principaux: ["dorsaux"], secondaires: ["biceps", "trapezes"], vue: [0.7, 0.15, -1],
+    a: { pos: [0, 1.12, -0.04], mains: [0.33, 2.06, 0], coudes: [1, -0.6, -0.1], pieds: [0.1, 0.66, -0.38], genoux: [0, -0.7, 1] },
+    b: { pos: [0, 1.5, -0.1], mains: [0.33, 2.06, 0], coudes: [1, -1, -0.1], pieds: [0.1, 1.04, -0.44], genoux: [0, -0.7, 1] }, libre: true,
+    decor(s, man) {
+      const b = D.barreNue(s, 1.3); b.position.set(0, 2.11, 0);
+      for (const k of [-1, 1]) boite(0.07, 2.2, 0.07, MAT_METAL, k * 0.62, 1.1, 0, s);
+      const p = boite(0.42, 0.06, 0.55, MAT_SIEGE, 0, 0, 0, s);
+      return () => { p.position.copy(milieu(man, "genouG", "genouD")); p.position.y -= 0.09; p.position.z -= 0.15; };
+    } },
+  "Pull-over poulie haute": { principaux: ["dorsaux"], secondaires: ["triceps", "abdos"], vue: [1, 0.25, 0.2], arc: true,
+    a: { ...DEBOUT, pos: [0, 0.95, -0.12], rot: [22, 0, 0], mains: [0.18, 1.62, 0.5], coudes: [1, 0, -0.4] },
+    b: { ...DEBOUT, pos: [0, 0.95, -0.12], rot: [22, 0, 0], mains: [0.18, 0.88, 0.2], coudes: [1, 0, -0.4] },
+    decor(s, man) { return D.poulie(s, man, 2.2, 0.95); } },
+
+  /* ----- Épaules ----- */
+  "Développé militaire haltères assis": { principaux: ["epaules"], secondaires: ["triceps", "trapezes"], vue: [0.6, 0.25, 1],
+    a: { ...ASSIS, mains: [0.38, 1.24, 0.03], coudes: [0.7, -1, 0.2] }, b: { ...ASSIS, mains: [0.2, 1.6, 0], coudes: [1, -0.4, 0.2] },
+    decor(s, man) { D.siege(s); return D.halteres(s, man); } },
+  "Shoulder press machine": { principaux: ["epaules"], secondaires: ["triceps", "trapezes"], vue: [0.8, 0.25, 1],
+    a: { ...ASSIS, mains: [0.36, 1.2, 0.08], coudes: [0.7, -1, 0.2] }, b: { ...ASSIS, mains: [0.3, 1.58, 0.05], coudes: [1, -0.4, 0.2] },
+    decor(s, man) {
+      D.siege(s); boite(0.12, 1.7, 0.1, MAT_METAL, 0, 0.85, -0.42, s);
+      const bras = [1, -1].map(() => boite(0.04, 0.04, 0.5, MAT_METAL, 0, 0, 0, s)), p = D.poignees(s, man);
+      return () => { p(); ["mainG", "mainD"].forEach((m, i) => { man.j[m].getWorldPosition(bras[i].position); bras[i].position.z -= 0.25; bras[i].position.x += i ? -0.08 : 0.08; }); };
+    } },
+  "Oiseau (arrière d'épaule)": { principaux: ["epaules", "trapezes"], secondaires: ["dorsaux"], vue: [0.55, 0.35, 1], arc: true,
+    a: { pos: [0, 0.9, -0.2], rot: [68, 0, 0], tete: [-20, 0, 0], mains: [0.12, 0.56, 0.26], coudes: [1, 0.3, 0], pieds: PIEDS_DEBOUT, genoux: [0, 0, 1] },
+    b: { pos: [0, 0.9, -0.2], rot: [68, 0, 0], tete: [-20, 0, 0], mains: [0.7, 1.14, 0.26], coudes: [0, 1, 0], pieds: PIEDS_DEBOUT, genoux: [0, 0, 1] }, decor: D.halteres },
+  "Face pull poulie": { principaux: ["epaules", "trapezes"], secondaires: ["biceps"], vue: [1, 0.3, 0.45],
+    a: { ...DEBOUT, mains: [0.08, 1.5, 0.52], coudes: [1, -0.1, 0] }, b: { ...DEBOUT, mains: [0.24, 1.56, 0.17], coudes: [1, 0, -0.5] },
+    decor(s, man) { return D.poulie(s, man, 1.58, 1.05); } },
+
+  /* ----- Biceps ----- */
+  "Curl barre EZ": { principaux: ["biceps"], secondaires: ["avantbras"], vue: [0.9, 0.2, 0.8],
+    a: { ...DEBOUT, mains: [0.2, 0.91, 0.12], coudes: [0, 0, -1] }, b: { ...DEBOUT, mains: [0.18, 1.3, 0.27], coudes: [0, -1, -0.3] },
+    decor(s, man) { const b = barre(s, 1.0); return () => placerEntreMains(b, man); } },
+  "Curl haltères alterné": { principaux: ["biceps"], secondaires: ["avantbras"], vue: [0.7, 0.2, 1],
+    a: { ...DEBOUT, mains: [0.25, 0.9, 0.06], coudes: [0, 0, -1], mainsD: [-0.22, 1.3, 0.27], coudesD: [0, -1, -0.3] },
+    b: { ...DEBOUT, mains: [0.22, 1.3, 0.27], coudes: [0, -1, -0.3], mainsD: [-0.25, 0.9, 0.06], coudesD: [0, 0, -1] }, decor: D.halteres },
+  "Curl marteau": { principaux: ["biceps", "avantbras"], secondaires: [], vue: [0.8, 0.2, 1],
+    a: { ...DEBOUT, mains: [0.26, 0.9, 0.06], coudes: [0, 0, -1], rotMain: [0, 90, 0] }, b: { ...DEBOUT, mains: [0.24, 1.3, 0.27], coudes: [0, -1, -0.3], rotMain: [0, 90, 0] }, decor: D.halteres },
+  "Curl pupitre machine": { principaux: ["biceps"], secondaires: ["avantbras"], vue: [1, 0.3, 0.5],
+    a: { ...ASSIS, rot: [10, 0, 0], mains: [0.16, 0.8, 0.5], coudes: [0, -1, 0.3] }, b: { ...ASSIS, rot: [10, 0, 0], mains: [0.16, 1.14, 0.32], coudes: [0, -1, 0.3] },
+    decor(s, man) { D.siege(s, false); boite(0.5, 0.05, 0.34, MAT_SIEGE, 0, 0.76, 0.34, s).rotation.x = 38 * DEG; boite(0.08, 0.72, 0.08, MAT_METAL, 0, 0.36, 0.4, s);
+      const b = D.barreNue(s, 0.5); return () => placerEntreMains(b, man); } },
+
+  /* ----- Triceps ----- */
+  "Barre au front": { principaux: ["triceps"], secondaires: ["avantbras"], vue: [1, 0.4, 0.4],
+    a: { pos: [0, 0.6, 0.15], rot: [-90, 0, 0], mains: [0.14, 0.84, -0.6], coudes: [0, 1, 0.1], pieds: [0.26, 0.09, 0.58], genoux: [0.2, 1, 0.3] },
+    b: { pos: [0, 0.6, 0.15], rot: [-90, 0, 0], mains: [0.15, 1.14, -0.36], coudes: [0, 1, 0.1], pieds: [0.26, 0.09, 0.58], genoux: [0.2, 1, 0.3] },
+    decor(s, man) { D.banc(s); const b = barre(s, 1.0); return () => placerEntreMains(b, man); } },
+  "Extension nuque haltère": { principaux: ["triceps"], secondaires: ["epaules"], vue: [1, 0.2, 0.35],
+    a: { ...ASSIS, mains: [0.05, 1.27, -0.27], coudes: [0.4, 1, 0.5] }, b: { ...ASSIS, mains: [0.05, 1.57, -0.06], coudes: [0.6, 1, 0.5] },
+    decor(s, man) { D.siege(s, false); return D.haltereVertical(s, man); } },
+  "Dips sur banc": { principaux: ["triceps"], secondaires: ["pectoraux", "epaules"], vue: [1, 0.3, 0.45],
+    a: { pos: [0, 0.57, 0.06], mains: [0.22, 0.52, -0.1], coudes: [0.1, 0, -1], pieds: [0.1, 0.09, 0.72], genoux: [0, 1, 0] },
+    b: { pos: [0, 0.3, 0.09], mains: [0.22, 0.52, -0.1], coudes: [0.1, 0.4, -1], pieds: [0.1, 0.09, 0.72], genoux: [0, 1, 0] },
+    decor(s) { boite(1.0, 0.07, 0.3, MAT_SIEGE, 0, 0.43, -0.2, s); for (const k of [-1, 1]) boite(0.06, 0.4, 0.2, MAT_METAL, k * 0.38, 0.2, -0.2, s); return () => {}; } },
+
+  /* ----- Cuisses ----- */
+  "Squat barre": { principaux: ["quadriceps", "fessiers"], secondaires: ["ischios", "lombaires"], vue: [1, 0.25, 0.7],
+    a: { ...DEBOUT, pieds: [0.17, 0.09, 0.03], genoux: [0.4, 0, 1], mains: [0.36, 1.42, -0.08], coudes: [0.3, -1, -0.3] },
+    b: { pos: [0, 0.5, -0.25], rot: [36, 0, 0], tete: [-20, 0, 0], pieds: [0.17, 0.09, 0.03], genoux: [0.4, 0, 1], mains: [0.36, 0.92, -0.04], coudes: [0.3, -1, -0.3] },
+    decor(s, man) { const b = barre(s); return () => placerEntreMains(b, man); } },
+  "Goblet squat haltère": { ...GOBLET, decor: D.haltereVertical },
+  "Fentes marchées haltères": { ...FENTE([0.27, 0.79, 0.04], [0.27, 0.51, 0.04], [0, 0, -1]),  decor(s, man) { man.j.mainG.rotation.y = 0; return D.halteres(s, man); } },
+  "Leg extension": { principaux: ["quadriceps"], secondaires: [], vue: [1, 0.3, 0.45], libre: true,
+    a: { pos: [0, 0.6, 0], rot: [-12, 0, 0], pieds: [0.1, 0.16, 0.42], genoux: [0, 1, 0.3], mains: [0.27, 0.6, 0], coudes: [0.5, 0, -1] },
+    b: { pos: [0, 0.6, 0], rot: [-12, 0, 0], pieds: [0.1, 0.56, 0.82], genoux: [0, 1, 0], mains: [0.27, 0.6, 0], coudes: [0.5, 0, -1] },
+    decor(s, man) { D.siege(s); const r = cylindre(0.05, 0.4, MAT_SIEGE, s); r.rotation.z = Math.PI / 2;
+      return () => { r.position.copy(milieu(man, "chevilleG", "chevilleD")); man.j.genouG.getWorldQuaternion(_q); r.position.add(new THREE.Vector3(0, 0.06, 0.09).applyQuaternion(_q)); }; } },
+
+  /* ----- Fessiers / ischios ----- */
+  "Hip thrust": { principaux: ["fessiers"], secondaires: ["ischios", "quadriceps"], vue: [1, 0.3, 0.35],
+    a: { pos: [0, 0.27, 0], rot: [-62, 0, 0], tete: [25, 0, 0], pieds: [0.15, 0.09, 0.52], genoux: [0.1, 1, 0.1], mains: [0.3, 0.4, 0.06], coudes: [1, 0.2, 0] },
+    b: { pos: [0, 0.5, 0.04], rot: [-90, 0, 0], tete: [30, 0, 0], pieds: [0.15, 0.09, 0.52], genoux: [0.1, 1, 0.1], mains: [0.3, 0.63, 0.07], coudes: [1, 0.2, 0] },
+    decor(s, man) { boite(1.0, 0.09, 0.3, MAT_SIEGE, 0, 0.33, -0.44, s); for (const k of [-1, 1]) boite(0.06, 0.3, 0.2, MAT_METAL, k * 0.38, 0.15, -0.44, s);
+      const b = barre(s); return () => { b.position.copy(milieu(man, "mainG", "mainD")); }; } },
+  "Leg curl allongé": { principaux: ["ischios"], secondaires: ["mollets"], vue: [1, 0.4, 0.35], libre: true,
+    a: { pos: [0, 0.62, 0], rot: [90, 0, 0], tete: [-15, 0, 0], pieds: [0.1, 0.62, -0.88], genoux: [0, -1, 0], mains: [0.24, 0.42, 0.6], coudes: [1, 0, -0.6] },
+    b: { pos: [0, 0.62, 0], rot: [90, 0, 0], tete: [-15, 0, 0], pieds: [0.1, 1.0, -0.4], genoux: [0, -1, -0.9], mains: [0.24, 0.42, 0.6], coudes: [1, 0, -0.6] },
+    decor(s, man) { D.banc(s, 0.05, 1.15, 0.47); const r = cylindre(0.05, 0.4, MAT_SIEGE, s); r.rotation.z = Math.PI / 2;
+      return () => { r.position.copy(milieu(man, "chevilleG", "chevilleD")); man.j.genouG.getWorldQuaternion(_q); r.position.add(new THREE.Vector3(0, 0.06, -0.09).applyQuaternion(_q)); }; } },
+  "Abducteurs machine": { principaux: ["fessiers"], secondaires: [], vue: [0.4, 0.45, 1],
+    a: { ...ASSIS, pieds: [0.1, 0.16, 0.42], genoux: [0, 1, 0.3], mains: [0.27, 0.6, 0], coudes: [0.5, 0, -1] },
+    b: { ...ASSIS, pieds: [0.4, 0.16, 0.34], genoux: [0.8, 1, 0.3], mains: [0.27, 0.6, 0], coudes: [0.5, 0, -1] }, decor(s) { D.siege(s); return () => {}; } },
+
+  /* ----- Mollets ----- */
+  "Mollets debout machine": { principaux: ["mollets"], secondaires: [], vue: [1, 0.2, 0.5],
+    a: { pos: [0, 1.05, 0], pieds: [0.1, 0.17, 0.03], genoux: [0, 0, 1], chevilles: [-12, 0, 0], mains: [0.3, 1.5, 0.16], coudes: [0.4, -1, 0.3] },
+    b: { pos: [0, 1.14, 0], pieds: [0.1, 0.26, 0.03], genoux: [0, 0, 1], chevilles: [38, 0, 0], mains: [0.3, 1.59, 0.16], coudes: [0.4, -1, 0.3] },
+    decor(s, man) { boite(0.5, 0.1, 0.2, MAT_METAL, 0, 0.05, 0.16, s); boite(0.12, 2, 0.12, MAT_METAL, 0, 1, 0.6, s);
+      const p = [1, -1].map(k => boite(0.12, 0.07, 0.5, MAT_SIEGE, k * 0.2, 0, 0.12, s));
+      return () => { milieu(man, "epauleG", "epauleD"); p.forEach(x => (x.position.y = _v.y + 0.11)); }; } },
+  "Mollets assis machine": { principaux: ["mollets"], secondaires: [], vue: [1, 0.3, 0.5],
+    a: { ...ASSIS, pieds: [0.1, 0.17, 0.42], chevilles: [-12, 0, 0], mains: [0.15, 0.75, 0.36], coudes: [1, 0, -0.5] },
+    b: { ...ASSIS, pieds: [0.1, 0.25, 0.42], chevilles: [35, 0, 0], mains: [0.15, 0.8, 0.36], coudes: [1, 0, -0.5] },
+    decor(s, man) { D.siege(s, false); boite(0.5, 0.1, 0.2, MAT_METAL, 0, 0.05, 0.55, s); const p = boite(0.4, 0.08, 0.14, MAT_SIEGE, 0, 0, 0, s);
+      return () => { p.position.copy(milieu(man, "genouG", "genouD")); p.position.y += 0.09; p.position.z -= 0.06; }; } },
+
+  /* ----- Abdos ----- */
+  "Gainage latéral": { principaux: ["obliques"], secondaires: ["abdos", "epaules"], vue: [0.1, 0.25, 1], libre: true,
+    a: { pos: [0, 0.29, 0], rot: [0, 0, -76], mains: [0.5, 0.05, 0.26], coudes: [0, -1, -0.3], mainsD: [0.08, 0.5, 0.06], coudesD: [0.3, 1, 0], pieds: [-0.85, 0.07, 0.04], genoux: [0, 0, 1], piedsD: [-0.85, 0.15, -0.02], genouxD: [0, 0, 1] },
+    b: { pos: [0, 0.36, 0], rot: [0, 0, -70], mains: [0.5, 0.05, 0.26], coudes: [0, -1, -0.3], mainsD: [0.08, 0.57, 0.06], coudesD: [0.3, 1, 0], pieds: [-0.85, 0.07, 0.04], genoux: [0, 0, 1], piedsD: [-0.85, 0.15, -0.02], genouxD: [0, 0, 1] },
+    decor(s) { return () => {}; } },
+  "Crunch à la poulie": { principaux: ["abdos"], secondaires: ["obliques"], vue: [1, 0.25, 0.3],
+    a: { pos: [0, 0.53, -0.1], rot: [8, 0, 0], mains: [0.1, 1.14, 0.22], coudes: [0.6, -0.6, 0.6], pieds: [0.1, 0.08, -0.5], genoux: [0, -0.8, 1] },
+    b: { pos: [0, 0.53, -0.14], rot: [38, 0, 0], colonne: [22, 0, 0], thorax: [18, 0, 0], mains: [0.1, 0.72, 0.5], coudes: [0.6, -0.6, 0.6], pieds: [0.1, 0.08, -0.5], genoux: [0, -0.8, 1] }, libre: true,
+    decor(s, man) { return D.poulie(s, man, 2.1, 0.9); } },
+  "Relevé de jambes": { principaux: ["abdos"], secondaires: ["quadriceps"], vue: [1, 0.35, 0.35], arc: true, libre: true,
+    a: { pos: [0, 0.14, 0], rot: [-90, 0, 0], pieds: [0.06, 0.2, 0.87], genoux: [0, 1, 0], mains: [0.24, 0.06, 0.06], coudes: [1, 0, 0] },
+    b: { pos: [0, 0.14, 0], rot: [-90, 0, 0], pieds: [0.06, 0.95, 0.1], genoux: [0, 0, 1], mains: [0.24, 0.06, 0.06], coudes: [1, 0, 0] }, decor() { return () => {}; } },
+  "Pallof press": { principaux: ["obliques", "abdos"], secondaires: ["epaules"], vue: [0.7, 0.35, 1],
+    a: { ...DEBOUT, pieds: [0.16, 0.09, 0.03], mains: [0.04, 1.24, 0.22], coudes: [1, -0.5, 0] }, b: { ...DEBOUT, pieds: [0.16, 0.09, 0.03], mains: [0.04, 1.28, 0.52], coudes: [1, -0.5, 0] },
+    decor(s, man) { return D.poulie(s, man, 1.25, 0.25, -1.15); } },
+
+  /* ----- Maison : kettlebell ----- */
+  "Swing kettlebell 2 mains": { principaux: ["fessiers", "ischios"], secondaires: ["lombaires", "epaules"], vue: [1, 0.2, 0.4], arc: true,
+    a: { pos: [0, 0.86, -0.2], rot: [60, 0, 0], tete: [-25, 0, 0], mains: [0.04, 0.6, -0.02], coudes: [1, 0, 0], pieds: [0.2, 0.09, 0], genoux: [0.3, 0, 1] },
+    b: { ...DEBOUT, pos: [0, 0.96, 0], pieds: [0.2, 0.09, 0], genoux: [0.3, 0, 1], mains: [0.04, 1.36, 0.53], coudes: [1, 0, 0] }, decor: D.kbBalance },
+  "Goblet squat": { ...GOBLET, decor: D.kbDeux },
+  "Rowing kettlebell un bras": { principaux: ["dorsaux"], secondaires: ["biceps", "trapezes"], vue: [1, 0.3, 0.6],
+    a: { pos: [0, 0.8, -0.05], rot: [55, 0, 0], tete: [-20, 0, 0], mains: [0.22, 0.54, 0.34], coudes: [0.2, 0.3, -1], mainsD: [-0.1, 0.62, 0.33], coudesD: [-1, 0.3, 0], pieds: [0.12, 0.09, -0.4], genoux: [0, 0, 1], piedsD: [-0.12, 0.09, 0.3], genouxD: [0, 0, 1] },
+    b: { pos: [0, 0.8, -0.05], rot: [55, 0, 0], tete: [-20, 0, 0], mains: [0.24, 0.84, 0.12], coudes: [0.2, 0.8, -1], mainsD: [-0.1, 0.62, 0.33], coudesD: [-1, 0.3, 0], pieds: [0.12, 0.09, -0.4], genoux: [0, 0, 1], piedsD: [-0.12, 0.09, 0.3], genouxD: [0, 0, 1] }, decor: D.kbGauche },
+  "Soulevé de terre kettlebell": { principaux: ["fessiers", "ischios"], secondaires: ["quadriceps", "lombaires"], vue: [1, 0.25, 0.55],
+    a: { ...DEBOUT, pieds: [0.17, 0.09, 0], genoux: [0.3, 0, 1], mains: [0.05, 0.92, 0.13], coudes: [1, 0, -0.3] },
+    b: { pos: [0, 0.62, -0.28], rot: [50, 0, 0], tete: [-20, 0, 0], pieds: [0.17, 0.09, 0], genoux: [0.3, 0, 1], mains: [0.05, 0.4, 0.1], coudes: [1, 0, -0.3] }, decor: D.kbDeux },
+  "Clean & press un bras": { principaux: ["epaules"], secondaires: ["triceps", "fessiers"], vue: [0.6, 0.2, 1],
+    a: { ...DEBOUT, mains: [0.2, 1.36, 0.16], coudes: [0.4, -1, 0], mainsD: [-0.32, 0.92, 0.05], coudesD: [0, 0, -1] },
+    b: { ...DEBOUT, mains: [0.21, 1.98, 0.02], coudes: [1, -0.3, 0], mainsD: [-0.32, 0.92, 0.05], coudesD: [0, 0, -1] }, decor: D.kbGauche },
+  "Fentes arrière goblet": { ...FENTE([0.06, 1.14, 0.2], [0.06, 0.86, 0.2], [0.5, -1, 0]), decor: D.kbDeux },
+  "Thruster kettlebell": { principaux: ["quadriceps", "epaules"], secondaires: ["fessiers", "triceps"], vue: [0.9, 0.2, 0.8],
+    a: { ...SQUAT_BAS, mains: [0.06, 0.82, 0.2], coudes: [0.5, -1, 0] }, b: { ...DEBOUT, pieds: [0.17, 0.09, 0.03], genoux: [0.4, 0, 1], mains: [0.06, 1.95, 0.05], coudes: [1, -0.3, 0.3] }, decor: D.kbDeux },
+  "High pull kettlebell": { principaux: ["epaules", "trapezes"], secondaires: ["fessiers", "biceps"], vue: [0.8, 0.2, 0.9],
+    a: { pos: [0, 0.8, -0.18], rot: [40, 0, 0], tete: [-15, 0, 0], pieds: [0.17, 0.09, 0], genoux: [0.3, 0, 1], mains: [0.05, 0.62, 0.16], coudes: [1, 0, 0] },
+    b: { ...DEBOUT, pieds: [0.17, 0.09, 0], genoux: [0.3, 0, 1], mains: [0.06, 1.32, 0.17], coudes: [1, 0.6, 0] }, decor: D.kbDeux },
+  "Russian twist kettlebell": { principaux: ["obliques"], secondaires: ["abdos"], vue: [0.7, 0.45, 1],
+    a: { pos: [0, 0.13, 0], rot: [-32, 0, 0], thorax: [0, 38, 0], mains: [0.36, 0.3, 0.1], coudes: [1, -0.3, -0.5], mainsD: [0.28, 0.3, 0.15], coudesD: [-0.5, -1, 0], pieds: [0.1, 0.1, 0.62], genoux: [0, 1, 0] },
+    b: { pos: [0, 0.13, 0], rot: [-32, 0, 0], thorax: [0, -38, 0], mains: [-0.28, 0.3, 0.15], coudes: [0.5, -1, 0], mainsD: [-0.36, 0.3, 0.1], coudesD: [-1, -0.3, -0.5], pieds: [0.1, 0.1, 0.62], genoux: [0, 1, 0] }, decor: D.kbDeux },
+  "Mountain climbers": { principaux: ["abdos"], secondaires: ["epaules", "quadriceps"], vue: [1, 0.3, 0.4], libre: true,
+    a: { ...POMPE_HAUT, pieds: [0.1, 0.16, -0.3], genoux: [0, -0.2, 1], piedsD: [-0.1, 0.1, -0.86], genouxD: [0, -1, 0.1] },
+    b: { ...POMPE_HAUT, pieds: [0.1, 0.1, -0.86], genoux: [0, -1, 0.1], piedsD: [-0.1, 0.16, -0.3], genouxD: [0, -0.2, 1] }, decor() { return () => {}; } }
+});
+
+// Position de l'épaule (ou de la hanche) gauche/droite pour une pose, pour les mouvements en arc
+function attache(pos, rot, x, y) {
+  return new THREE.Vector3(x, y, 0).applyEuler(new THREE.Euler(rot[0] * DEG, rot[1] * DEG, rot[2] * DEG)).add(new THREE.Vector3(...pos));
+}
+
 const _v = new THREE.Vector3(), _w = new THREE.Vector3();
 function milieu(man, a, b) {
   man.j[a].getWorldPosition(_v);
@@ -414,22 +664,33 @@ export class Coach3D {
     racine.updateMatrixWorld(true);
     const V = arr => new THREE.Vector3(...arr);
     const miroir = arr => [-arr[0], arr[1], arr[2]];
+    const cote = (p, k, d) => p[k + "D"] || miroir(p[k] || d); // côté droit : à part, ou miroir du gauche
+    // Point d'arrivée : ligne droite, ou arc de cercle autour de l'articulation
+    const cibler = (va, vb, x, y) => {
+      if (!this.ex.arc) return V(mix(va, vb));
+      const zero = [0, 0, 0];
+      const da = V(va).sub(attache(a.pos, a.rot || zero, x, y)), db = V(vb).sub(attache(b.pos, b.rot || zero, x, y));
+      const long = da.length() + (db.length() - da.length()) * t;
+      return da.normalize().lerp(db.normalize(), t).normalize().multiplyScalar(long).add(attache(pos, rot, x, y));
+    };
     if (a.mains) {
-      const m = mix(a.mains, b.mains), p = mix(a.coudes, b.coudes, [0, 0, -1]);
-      ik(j.epauleG, j.coudeG, V(m), 0.3, 0.26, V(p).normalize(), true);
-      ik(j.epauleD, j.coudeD, V(miroir(m)), 0.3, 0.26, V(miroir(p)).normalize(), true);
+      const def = [0, 0, -1];
+      ik(j.epauleG, j.coudeG, cibler(a.mains, b.mains, 0.2, 0.47), 0.3, 0.26, V(mix(a.coudes, b.coudes, def)).normalize(), true);
+      ik(j.epauleD, j.coudeD, cibler(cote(a, "mains"), cote(b, "mains"), -0.2, 0.47), 0.3, 0.26, V(mix(cote(a, "coudes", def), cote(b, "coudes", def))).normalize(), true);
       const rm = mix(a.rotMain, b.rotMain, [0, 0, 0]);
       j.mainG.rotation.set(rm[0] * DEG, rm[1] * DEG, rm[2] * DEG);
       j.mainD.rotation.set(rm[0] * DEG, -rm[1] * DEG, -rm[2] * DEG);
     }
     if (a.pieds) {
-      const pi = mix(a.pieds, b.pieds), g = mix(a.genoux, b.genoux, [0, 0, 1]);
-      ik(j.hancheG, j.genouG, V(pi), 0.43, 0.4, V(g).normalize(), false);
-      ik(j.hancheD, j.genouD, V(miroir(pi)), 0.43, 0.4, V(miroir(g)).normalize(), false);
-      // pieds à plat : on remet la cheville horizontale
-      for (const c of ["chevilleG", "chevilleD"]) {
+      const def = [0, 0, 1];
+      ik(j.hancheG, j.genouG, cibler(a.pieds, b.pieds, 0.088, -0.06), 0.43, 0.4, V(mix(a.genoux, b.genoux, def)).normalize(), false);
+      ik(j.hancheD, j.genouD, cibler(cote(a, "pieds"), cote(b, "pieds"), -0.088, -0.06), 0.43, 0.4, V(mix(cote(a, "genoux", def), cote(b, "genoux", def))).normalize(), false);
+      // pieds à plat : on remet la cheville horizontale (sauf si le pied suit la jambe)
+      if (!this.ex.libre) for (const c of ["chevilleG", "chevilleD"]) {
         j[c].parent.getWorldQuaternion(_q);
         j[c].quaternion.copy(_q.invert());
+        const ch = mix(a.chevilles, b.chevilles, [0, 0, 0]);
+        j[c].rotateX(ch[0] * DEG);
       }
     }
     racine.updateMatrixWorld(true);
@@ -455,11 +716,24 @@ export class Coach3D {
 
   jouer(nom) {
     if (!ANIMATIONS[nom]) return false;
+    this.viderScene();
     this.construireScene(nom);
     this.ajusterTaille();
     this.cadrer();
     if (!this.enMarche) { this.enMarche = true; this.boucle(); }
     return true;
+  }
+
+  // Libère la mémoire de l'exercice précédent
+  viderScene() {
+    if (!this.scene) return;
+    const communes = [MAT_METAL, MAT_METAL_CLAIR, MAT_SIEGE, MAT_DISQUE];
+    this.scene.traverse(o => {
+      if (o.geometry) o.geometry.dispose();
+      if (o.shadow && o.shadow.map) o.shadow.map.dispose();
+      [].concat(o.material || []).forEach(m => { if (!communes.includes(m)) { if (m.map) m.map.dispose(); m.dispose(); } });
+    });
+    this.scene = null;
   }
 
   dessinerA(temps) {          // pour les tests : dessine un instant précis
@@ -478,7 +752,9 @@ export class Coach3D {
 
   boucle() {
     if (!this.enMarche) return;
-    this.dessinerA(this.horloge.getElapsedTime());
+    // On ne dessine que si le coach est visible (économise la batterie)
+    if (this.conteneur.isConnected && !document.hidden && !document.body.classList.contains("mode-poche"))
+      this.dessinerA(this.horloge.getElapsedTime());
     requestAnimationFrame(() => this.boucle());
   }
 
@@ -497,6 +773,7 @@ export class Coach3D {
   }
 }
 
+export const EXOS_3D = Object.keys(ANIMATIONS);
 export function aUneAnimation(nom) { return !!ANIMATIONS[nom]; }
 export function musclesDe(nom) {
   const e = ANIMATIONS[nom];
